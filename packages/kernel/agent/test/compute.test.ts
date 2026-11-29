@@ -22,6 +22,7 @@ const pack = parsePack({
     { key: "dispatched", entity: "movement", agg: "sum", field: "qty", where: [{ field: "kind", value: "dispatch" }], label: "Units dispatched" },
     { key: "received", entity: "movement", agg: "sum", field: "qty", where: [{ field: "kind", value: "receipt" }], label: "Units received" },
     { key: "movements", entity: "movement", agg: "count" },
+    { key: "avg_out", entity: "movement", agg: "avg", field: "qty", where: [{ field: "kind", value: "dispatch" }], label: "Average units per dispatch" },
     { key: "out_share", entity: "movement", derived: "dispatched / received", format: "percent" },
   ],
 });
@@ -47,7 +48,7 @@ beforeAll(async () => {
 });
 afterAll(async () => db.close());
 
-type Answer = { ok: boolean; error?: string; computed?: string; rows: { group: string; series?: string; value: number | null; count: number }[]; format: string; sql: string; counts?: string; applied?: boolean; board?: string };
+type Answer = { ok: boolean; error?: string; computed?: string; rows: { group: string; series?: string; value: number | null; count: number }[]; format: string; sql: string; counts?: string; notes?: string[]; note?: string; applied?: boolean; board?: string };
 const call = async (name: string, args: Record<string, unknown>) => (await tools[name]!.execute(tools[name]!.inputSchema.parse(args) as never)) as Answer;
 const round = (v: number | null) => (v === null ? null : Math.round(v * 1e4) / 1e4);
 
@@ -97,6 +98,24 @@ describe("rates and changes the pack does not define, asked of the tools", () =>
     expect(noGrain).toMatchObject({ ok: false, error: expect.stringMatching(/need a grain/) });
     const unread = await call("query", { query_kind: "series", measure: "dispatched", compute: "trend", ...week });
     expect(unread).toMatchObject({ ok: false, error: expect.stringMatching(/Cannot read the step "trend": write change, pct_change/) });
+  });
+
+  it("“turn latency for the last 10 days”: a series with compute mean is the daily series, not a refusal", async () => {
+    // The exact tool input a model sent (replayed here on the made-up ledger): an average measure, a series, compute mean.
+    const r = await call("query", { query_kind: "series", measure: "avg_out", grain: "day", compute: "mean", time_last: "10d" });
+    expect(r.ok, r.error).toBe(true);
+    // Each day's own average (north 10, 20, -, 10, 15; south -, 5, 10, 10, 5; east 30 on the 5th), not one mean of means.
+    expect(r.rows.map((x) => [x.group, x.value])).toEqual([["2026-03-01", 10], ["2026-03-02", 12.5], ["2026-03-03", 10], ["2026-03-04", 10], ["2026-03-05", 50 / 3]]);
+    expect(r.computed).toBeUndefined();
+    expect(r.notes).toEqual(['compute "mean" dropped: a series keeps its time buckets, so each row is one day\'s value']);
+    // On the board the series keeps no compute, and the result says why.
+    const added = await call("add_widget", { id: "avg", kind: "chart", chart: "line", title: "Average dispatch", query_kind: "series", measure: "avg_out", grain: "day", compute: "mean", time_last: "10d" });
+    expect(added).toMatchObject({ applied: true, note: expect.stringContaining('compute "mean" dropped') });
+    expect(added.board).not.toMatch(/→/);
+    // Split by ward, a mean has two readings, so it is still refused, and the refusal says to drop it rather than ask a value.
+    const split = await call("query", { query_kind: "series", measure: "avg_out", dimension: "ward", grain: "day", compute: "mean", time_last: "10d" });
+    expect(split).toMatchObject({ ok: false, error: expect.stringMatching(/^A series keeps its time buckets.*Ask the same series again without "mean"/) });
+    expect(split.error).not.toMatch(/value/);
   });
 
   it("puts a computed breakdown on the board, says what it shows, and a patch can drop the steps", async () => {

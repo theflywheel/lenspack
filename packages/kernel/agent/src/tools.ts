@@ -5,7 +5,7 @@ import { type Connector, type Ctx, type SourceCall, type WidgetData, checkOps, e
 import { shownConfig, showsStatement, visibleCatalogue } from "@lenspack/policy";
 import { AGGS, FORMATS, type Pack, catalogueFrom } from "@lenspack/pack";
 
-import { CHART, PAGE_SIZE, PATCH_SHAPE, PLACE, QUERY, QUERY_SHAPE, type QueryArgs, WIDGET_KINDS, WIDTH, assembleQuery, bool, given, num, oneOf, parseClear, patchQuery, str } from "./args";
+import { CHART, PAGE_SIZE, PATCH_SHAPE, PLACE, QUERY, QUERY_SHAPE, type QueryArgs, WIDGET_KINDS, WIDTH, assembleQuery, bool, droppedSummary, given, num, oneOf, parseClear, patchQuery, str } from "./args";
 import { type Proposal, type ProposalStore, memoryProposals } from "./proposals";
 import type { TurnView } from "./view";
 
@@ -324,7 +324,9 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
         observed({ tool: "query", query, data, sources, now });
         const { text } = await explain(query, { pack, connector, ctx });
         const closest = data.total === 0 ? await closestValues(query) : "";
-        return { ...queryResult(query, data), ...(closest ? { didYouMean: closest } : {}), ...statement(text) };
+        const dropped = droppedSummary(a);
+        const answered = dropped ? { ...data, notes: [dropped, ...(data.notes ?? [])] } : data;
+        return { ...queryResult(query, answered), ...(closest ? { didYouMean: closest } : {}), ...statement(text) };
       },
     }),
     defineTool({
@@ -421,7 +423,9 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
               : a.kind === "table"
                 ? tableOf(a.title, assembleQuery(a, pack), a.page_size || DEFAULT_PAGE_SIZE, a.limit > 0)
                 : chartWidget(a.chart, a.title, assembleQuery(a, pack));
-        return apply([{ op: "add_widget", id: a.id, widget, placement: { place: a.place, width: a.width, ...(a.height > 0 ? { height: a.height } : {}) } }]);
+        const result = await apply([{ op: "add_widget", id: a.id, widget, placement: { place: a.place, width: a.width, ...(a.height > 0 ? { height: a.height } : {}) } }]);
+        const dropped = a.kind === "text" ? undefined : droppedSummary(a);
+        return result.applied && dropped ? { ...result, note: dropped } : result;
       },
     }),
     defineTool({

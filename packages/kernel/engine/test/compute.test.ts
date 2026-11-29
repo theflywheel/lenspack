@@ -382,7 +382,9 @@ describe("refusals, with what would work", () => {
   });
 
   it("says where each step goes and what the grain is", () => {
-    expect(refused(series([{ op: "over_time", fn: "mean" }]))).toMatch(/A series keeps its time buckets.*ask a breakdown/);
+    // A series ends with no summary: the refusal says to ask the series again without it, not a value.
+    expect(refused(series([{ op: "over_time", fn: "mean" }]))).toBe('A series keeps its time buckets, so it ends with no summary step. Ask the same series again without "mean"');
+    expect(refused({ kind: "series", measure: "dispatched", grain: "day", by: "ward", compute: { steps: [{ op: "over_time", fn: "mean" }] } })).toMatch(/without "mean". For one mean per ward instead, ask a breakdown by ward/);
     expect(refused({ kind: "breakdown", dimension: "ward", measure: "dispatched", limit: 5, sort: "desc", compute: { steps: [{ op: "over_time", fn: "mean" }] } })).toMatch(/need a grain/);
     expect(refused({ kind: "breakdown", dimension: "ward", measure: "dispatched", limit: 5, sort: "desc", compute: { grain: "day", steps: [{ op: "change" }] } })).toMatch(/end with a summary of the buckets/);
     expect(refused(series([{ op: "change" }, { op: "ratio", to: "received" }]))).toMatch(/A ratio comes first/);
