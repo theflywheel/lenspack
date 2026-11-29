@@ -42,7 +42,10 @@ export function computeProblem(query: Query, measure?: Pick<CatalogueMeasure, "f
   const last = steps.at(-1)!;
   if (kind === "series") {
     if (last.op === "over_time")
-      return { error: `A series keeps its time buckets. For the ${last.fn} of each group over time, ask a breakdown by that dimension (or a value for one number) with the same steps and grain "${query.grain}"`, hint: "breakdown" };
+      return {
+        error: `A series keeps its time buckets, so it ends with no summary step. Ask the same series again without "${last.fn}"${query.by ? `. For one ${last.fn} per ${query.by} instead, ask a breakdown by ${query.by} with the same steps and grain "${query.grain}"` : ""}`,
+        hint: "series",
+      };
     if (query.compute.grain && query.compute.grain !== query.grain) return { error: `The steps run over the series' own buckets: grain "${query.grain}", not "${query.compute.grain}"`, hint: query.grain };
   } else if (timed) {
     if (!query.compute.grain) return { error: "Steps over time need a grain: the time buckets they run over, e.g. day for a daily average", hint: "day" };
