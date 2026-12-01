@@ -1,9 +1,10 @@
-import { type Catalogue, type Ownership, type ScopeClause, filterClauseSchema, queryKeys } from "@lenspack/core";
+import { type Catalogue, type Ownership, type ScopeClause, queryKeys } from "@lenspack/core";
 import { type Pack, operands, parseExpr } from "@lenspack/pack";
 import { z } from "zod";
 
 import { API_KEY_PREFIX, API_KEY_ROLE, type AdminAccess, PASSWORD_PREFIX, PASSWORD_ROLE } from "./access";
 import { inBoardScope } from "./board-scope";
+import { type AttributeValue, type PackRule, firstRule } from "./pack-rules";
 import { type EditScopeFacts, inEditScope } from "./personal";
 
 // Who may see and change what, as one pure function of the caller, the pack
@@ -21,8 +22,13 @@ export type Identity = {
   roles?: string[];
   /** The host's stable id for the user (Superset's user id), when it has one: rules may name it as "id:<n>". */
   userId?: string | number;
-  /** Narrows every query to this tenant. Must agree with a tenant the pack is pinned to. */
+  /** Narrows every query to this tenant. Must agree with a tenant the pack is pinned to. Rules read it as the attribute "tenant". */
   tenant?: string;
+  /**
+   * What the host or sign-in says about the caller beyond their roles (a sign-in's claims: an assigned area, a
+   * region), by name. A pack's access rules may match on them and fill row filters from them ("{attribute:area}").
+   */
+  attributes?: Record<string, AttributeValue>;
   /** Row scope: filters every query carries, whatever the board asks; one with an entity, every query reading it. */
   scope?: ScopeClause[];
   /** Keys the host already keeps from this caller; a pack's rules add to them. */
@@ -113,7 +119,7 @@ export function principalOf(id: Identity, rights: Rights = NO_RIGHTS): Principal
   const usage = id.usage ?? (rights.usage ? among(rights.usage) : maintain);
   // The users rule switches the assistant on per person; admins always pass. Once settled "no", it stays no.
   const uses = id.uses !== false && (admin || !rights.users || among(rights.users));
-  const { user, userId, tenant, scope, hidden, hiddenEntities, hiddenBoards, onlyBoards, boardEntities, hiddenReason, packs, grants, readOnly, editScope } = id;
+  const { user, userId, tenant, attributes, scope, hidden, hiddenEntities, hiddenBoards, onlyBoards, boardEntities, hiddenReason, packs, grants, readOnly, editScope } = id;
   // Only what is set, so a principal compares equal to the one it was built from.
   return {
     user,
@@ -123,6 +129,7 @@ export function principalOf(id: Identity, rights: Rights = NO_RIGHTS): Principal
     maintain: maintain || undefined,
     usage,
     tenant: tenant || undefined,
+    ...(attributes && Object.keys(attributes).length ? { attributes } : {}),
     scope,
     hidden,
     hiddenEntities,
@@ -150,24 +157,6 @@ export const mayUse = (who: Pick<Identity, "uses">) => who.uses !== false;
 /** Whether a caller holds a host grant; with none named, whether they are trusted with every one. */
 export const holds = (who: Pick<Identity, "grants">, grant?: string) => !who.grants || (grant !== undefined && who.grants.includes(grant));
 
-/**
- * Who may open a pack, and what of it they see. Rules are tried in order and
- * the first whose roles the caller has decides: hide (or only) names the
- * dimensions and measures they may not (or only may) use, and scope adds row
- * filters to every query they run. A caller no rule matches does not see the
- * pack. A pack with no rules is open to everyone signed in.
- */
-export const packRuleSchema = z
-  .object({
-    /** Roles or groups this rule is for; "*" for everyone signed in. */
-    roles: z.array(z.string().min(1)).min(1),
-    hide: z.array(z.string().min(1)).optional(),
-    only: z.array(z.string().min(1)).optional(),
-    scope: z.array(filterClauseSchema).optional(),
-  })
-  .strict()
-  .refine((r) => !(r.hide && r.only), { message: "a rule has hide or only, not both" });
-export type PackRule = z.infer<typeof packRuleSchema>;
 
 /**
  * The keys a rule (or a host's hidden list) keeps from its callers. A measure
@@ -382,10 +371,14 @@ const NONE: ReadonlySet<string> = new Set();
 export function decide<C extends Scoped>(who: Principal, pack: Pack, o: { name?: string; rules?: PackRule[]; host?: C; board?: string } = {}): Decision<C> | null {
   if (who.packs && !who.packs.includes(o.name ?? pack.pack)) return null;
   if (otherTenant(who, o.host)) return null;
+  // The first rule for this caller (pack-rules.ts), its row filters filled in from their identity. A rule naming an
+  // attribute they lack doesn't match, so the next is tried; none matching keeps the pack from them.
   let rule: PackRule | undefined;
+  let ruleScope: ScopeClause[] = [];
   if (o.rules) {
-    rule = o.rules.find((r) => r.roles.some((role) => role === "*" || who.roles.includes(role)));
-    if (!rule) return null;
+    const first = firstRule(o.rules, who);
+    if (!first) return null;
+    ({ rule, scope: ruleScope } = first);
   }
   let fromRule = rule && ruleHidden.get(rule);
   if (rule && !fromRule) ruleHidden.set(rule, (fromRule = hiddenKeys(pack, rule)));
@@ -399,7 +392,7 @@ export function decide<C extends Scoped>(who: Principal, pack: Pack, o: { name?:
   // What the host keeps, and its words for why: a refusal of one of these says it is the caller's access.
   const accessHidden = byHost.size || off.size ? { keys: new Set([...byHost, ...off]), reason: who.hiddenReason ?? DEFAULT_HIDDEN_REASON } : undefined;
   const host = o.host ?? ({} as C);
-  const scope = [...(host.scope ?? []), ...(who.scope ?? []), ...(onBoard?.scope ?? []), ...(rule?.scope ?? [])];
+  const scope = [...(host.scope ?? []), ...(who.scope ?? []), ...(onBoard?.scope ?? []), ...ruleScope];
   const granted = onBoard ? { onBoard: { board: o.board!, entities: onBoard.entities } } : {};
   const ctx = { ...host, ...(who.tenant ? { tenant: who.tenant } : {}), ...(scope.length ? { scope } : {}), ...(hidden.size ? { hidden } : {}), ...(off.size ? { hiddenEntities: off } : {}), ...(accessHidden ? { accessHidden } : {}), ...granted } as C;
   const uses = (q: Pack["examples"][number]["query"]) => {
@@ -563,6 +556,7 @@ export function contextFor(map: DeploymentContext, at: { board?: string | null; 
   return out;
 }
 
+export * from "./pack-rules";
 export * from "./personal";
 export * from "./access";
 export * from "./surface";

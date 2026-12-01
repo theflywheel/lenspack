@@ -30,6 +30,8 @@ export type OidcOptions = {
   /** Claims holding roles or groups, as dotted paths ("groups", "realm_access.roles"). */
   rolesClaims: string[];
   tenantClaim?: string;
+  /** Identity attributes from claims (dotted paths), by attribute name: what pack access rules match on. */
+  attributeClaims?: Record<string, string>;
   /** For tests: the clock, in ms. */
   now?: () => number;
 };
@@ -119,6 +121,26 @@ export function claimAt(claims: Record<string, unknown>, path: string): unknown 
     here = (here as Record<string, unknown>)[part];
   }
   return here;
+}
+
+/**
+ * The identity attributes a set of claims carries, by attribute name: a claim's text (or number) as text, a list of
+ * them as a list. A claim that is absent, empty or of another shape gives no attribute, so a rule naming it fails closed.
+ */
+export function attributesFrom(claims: Record<string, unknown>, paths: Record<string, string>): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  const text = (v: unknown) => (typeof v === "string" && v ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : null);
+  for (const [name, path] of Object.entries(paths)) {
+    const v = claimAt(claims, path);
+    if (Array.isArray(v)) {
+      const values = v.map(text).filter((x): x is string => x !== null);
+      if (values.length) out[name] = values;
+    } else {
+      const t = text(v);
+      if (t !== null) out[name] = t;
+    }
+  }
+  return out;
 }
 
 /** Every role a set of claims carries: strings and arrays of strings under the named paths. */
@@ -224,7 +246,8 @@ export function oidcSignIn(o: OidcOptions) {
     const user = claimAt(claims, o.userClaim);
     if (typeof user !== "string" || !user) return page(res, 401, `Your account has no ${o.userClaim}.`, [clearLogin]);
     const tenant = o.tenantClaim ? claimAt(claims, o.tenantClaim) : undefined;
-    const session: Identity = { user, roles: rolesFrom(claims, o.rolesClaims), ...(typeof tenant === "string" && tenant ? { tenant } : {}) };
+    const attributes = attributesFrom(claims, o.attributeClaims ?? {});
+    const session: Identity = { user, roles: rolesFrom(claims, o.rolesClaims), ...(typeof tenant === "string" && tenant ? { tenant } : {}), ...(Object.keys(attributes).length ? { attributes } : {}) };
     const ttl = Math.round(o.sessionHours * 3600);
     const sealed = seal("session", session, ttl);
     if (sealed.length > MAX_COOKIE) return page(res, 500, "Your account carries too many roles to keep in a session. Narrow the roles claims or the identity provider's mapper.", [clearLogin]);
@@ -258,7 +281,9 @@ export function oidcSignIn(o: OidcOptions) {
     identify(req: IncomingMessage): Identity | null {
       if (!sameSite(req, origin)) return null;
       const s = unseal<Identity>("session", cookies(req)[SESSION]);
-      return s && typeof s.user === "string" ? { user: s.user, roles: Array.isArray(s.roles) ? s.roles : [], ...(s.tenant ? { tenant: s.tenant } : {}) } : null;
+      if (!s || typeof s.user !== "string") return null;
+      const attributes = s.attributes && typeof s.attributes === "object" && !Array.isArray(s.attributes) ? s.attributes : undefined;
+      return { user: s.user, roles: Array.isArray(s.roles) ? s.roles : [], ...(s.tenant ? { tenant: s.tenant } : {}), ...(attributes && Object.keys(attributes).length ? { attributes } : {}) };
     },
     /** Answers /auth/login, /auth/callback and /auth/logout; false for any other path. */
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {

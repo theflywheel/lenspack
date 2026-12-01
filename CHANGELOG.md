@@ -9,6 +9,16 @@ brought it.
 
 ## Not yet released
 
+### 1 December 2026
+
+- **Pack access rules can match a user, a role or an identity attribute.** A rule in `packs[].access` now says who it is
+  for with `match:` (`user`, `role`, `attribute`), and its row filters can take values from the caller's identity:
+  `"{attribute:district}"`, `"{user}"`. The sign-ins carry attributes: `attributeClaims` (OpenID Connect),
+  `attributeHeaders` (login proxy) and `attributes:` per token; the tenant is the attribute `tenant`. A rule that needs
+  an attribute the caller doesn't have doesn't match, so nothing is answered without its filter. `roles:` keeps working
+  as a shorter way to write `match: { role: … }`; nothing needs changing to upgrade. See
+  [Pack access rules](docs/access/pack-rules.md#matching-on-an-identity-attribute).
+
 ### 27 November 2026
 
 - **Tabs on the settings page.** The admin pages' Settings tab has the tab rules (which tabs the chat may change, the

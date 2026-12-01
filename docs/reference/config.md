@@ -88,7 +88,11 @@ Generated from the schema by `pnpm docs:keys`; the text above is written by hand
 | `packs[].tenant` | string |  |  |
 | `packs[].now` | string |  |  |
 | `packs[].access` | list of object |  |  |
-| `packs[].access[].roles` | list of string | yes |  |
+| `packs[].access[].roles` | list of string |  |  |
+| `packs[].access[].match` | object |  |  |
+| `packs[].access[].match.user` | string or list of string |  |  |
+| `packs[].access[].match.role` | string or list of string |  |  |
+| `packs[].access[].match.attribute` | string or list of string or map of string or list of string |  |  |
 | `packs[].access[].hide` | list of string |  |  |
 | `packs[].access[].only` | list of string |  |  |
 | `packs[].access[].scope` | list of object |  |  |
@@ -135,6 +139,7 @@ Generated from the schema by `pnpm docs:keys`; the text above is written by hand
 | `auth (kind: tokens).users[].scope[].value` | string or number or boolean or list of string or number or boolean | yes |  |
 | `auth (kind: tokens).users[].packs` | list of string |  |  |
 | `auth (kind: tokens).users[].roles` | list of string |  |  |
+| `auth (kind: tokens).users[].attributes` | map of string or list of string |  |  |
 | `auth (kind: tokens).users[].usage` | boolean |  |  |
 | `auth (kind: tokens).editors` | list of string |  | `[]` |
 | `auth (kind: tokens).maintainers` | list of string |  | `[]` |
@@ -146,6 +151,7 @@ Generated from the schema by `pnpm docs:keys`; the text above is written by hand
 | `auth (kind: proxy).userHeader` | string |  | `"x-forwarded-user"` |
 | `auth (kind: proxy).tenantHeader` | string |  |  |
 | `auth (kind: proxy).rolesHeader` | string |  |  |
+| `auth (kind: proxy).attributeHeaders` | map of string |  |  |
 | `auth (kind: proxy).editors` | list of string |  | `[]` |
 | `auth (kind: proxy).maintainers` | list of string |  | `[]` |
 | `auth (kind: proxy).usage` | list of string |  |  |
@@ -163,6 +169,7 @@ Generated from the schema by `pnpm docs:keys`; the text above is written by hand
 | `auth (kind: oidc).userClaim` | string |  | `"preferred_username"` |
 | `auth (kind: oidc).rolesClaims` | list of string |  | `["groups"]` |
 | `auth (kind: oidc).tenantClaim` | string |  |  |
+| `auth (kind: oidc).attributeClaims` | map of string |  |  |
 | `auth (kind: oidc).editors` | list of string |  | `[]` |
 | `auth (kind: oidc).maintainers` | list of string |  | `[]` |
 | `auth (kind: oidc).usage` | list of string |  |  |
