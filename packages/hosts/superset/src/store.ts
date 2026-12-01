@@ -22,6 +22,11 @@ export type SupersetBoardsOptions = {
   client: SupersetClient;
   pack: Pack;
   binding: Binding;
+  /**
+   * With several packs (superset.yaml packs:): the pack and binding a board is read and written under, the pack its
+   * dashboard belongs to. Absent: every board is under `pack` and `binding`.
+   */
+  packFor?: (boardId: string) => Promise<{ pack: Pack; binding: Binding }>;
   /** Board id → dashboard id. */
   dashboards: Record<string, number>;
   /** Where widget ↔ chart ids are kept between restarts. */
@@ -66,13 +71,15 @@ export type SupersetBoards = BoardStore & {
    * A new pack and binding (an admin changed the pack while the server runs): every bound board is read again from
    * Superset under them, so a chart that now matches a measure, or no longer does, reads that way.
    */
-  setPack(pack: Pack, binding: Binding): Promise<void>;
+  setPack(pack: Pack, binding: Binding, only?: (boardId: string) => boolean | Promise<boolean>): Promise<void>;
 };
 
 export function supersetBoards(opts: SupersetBoardsOptions): SupersetBoards {
   const { inner, client } = opts;
   // Replaced whole by setPack; each read and write takes the pair in force when it runs.
   let { pack, binding } = opts;
+  // The pair a board is under: its pack's, with several packs; else the one in force.
+  const pairFor = async (id: string) => (opts.packFor ? opts.packFor(id) : { pack, binding });
   const log = opts.log ?? (() => {});
   const { states, save } = savedStates(opts.stateFile, log);
   const lastCheck = new Map<string, number>();
@@ -105,6 +112,7 @@ export function supersetBoards(opts: SupersetBoardsOptions): SupersetBoards {
     if (!force && prior?.changedOn === head.result.changed_on && (await inner.get(id))) return;
     const read = await readDashboard(client, dashId);
     positions.set(id, read.position);
+    const { pack, binding } = await pairFor(id);
     const { config, state, notes: n } = dashboardToBoard(read, pack, binding, prior ?? { dashboardId: dashId, charts: {}, created: [], locked: [], markdown: {} });
     states[id] = state;
     notes.set(id, n);
@@ -138,6 +146,7 @@ export function supersetBoards(opts: SupersetBoardsOptions): SupersetBoards {
       try {
         const waiting = hintsFor(id);
         const owners = await opts.ownersOf?.(id);
+        const { pack, binding } = await pairFor(id);
         states[id] = await pushBoard(client, before.config, result.config, pack, binding, states[id]!, { hints: Object.fromEntries(waiting), moves: o.moves, written: (p) => positions.set(id, p), log: (s) => log(`${id}: ${s}`), ...(owners ? { owners } : {}), ...(opts.protectedTabs ? { protectedTabs: (b: BoardConfig) => opts.protectedTabs!(id, b) } : {}) });
         for (const w of Object.keys(result.config.widgets)) if (!before.config.widgets[w]) waiting.delete(w);
         save();
@@ -177,10 +186,10 @@ export function supersetBoards(opts: SupersetBoardsOptions): SupersetBoards {
       });
     },
     admit,
-    async setPack(next, nextBinding) {
+    async setPack(next, nextBinding, only) {
       pack = next;
       binding = nextBinding;
-      for (const id of Object.keys(opts.dashboards)) await serial(id, () => pullNow(id, true)).catch((e) => log(`${id}: could not read Superset again under the new pack: ${e instanceof Error ? e.message : String(e)}`));
+      for (const id of Object.keys(opts.dashboards)) if (!only || (await only(id))) await serial(id, () => pullNow(id, true)).catch((e) => log(`${id}: could not read Superset again under the new pack: ${e instanceof Error ? e.message : String(e)}`));
     },
     async tabs(id): Promise<BoardTab[]> {
       if (!bound(id)) return [];

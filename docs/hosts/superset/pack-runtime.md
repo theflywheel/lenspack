@@ -112,6 +112,8 @@ on whichever admin pages hold the Lenspack sections: Superset's own page, or Len
 Admins only, decided by Lenspack's policy as for every setting (any Lenspack admin, or an admin API key). On the
 Superset host they are under `/_superset/settings/pack`. Through Superset's address with an admin API key, use
 `https://<superset>/lenspack/_admin/settings/pack…`; with the named-password sign-in, `/lenspack/_admin/settings/pack…`.
+With [several packs](packs.md#changing-a-pack-while-it-runs), add `?pack=<name>` to every route; without it, the
+first pack is changed.
 
 | route | what it does |
 |---|---|

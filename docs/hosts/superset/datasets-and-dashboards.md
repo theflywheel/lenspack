@@ -226,6 +226,9 @@ The start-up log says the scope (`dashboards: listed (25, 31)` or `dashboards: a
 (`dashboardScope`). A value other than `any` or `listed`, or `listed` with no dashboards listed, stops Lenspack at
 start with a message saying so.
 
+With [several packs](packs.md), each pack lists its own dashboards, the assistant is on those only, and the dashboard
+a question is asked on picks the pack.
+
 ## Dashboards are boards
 
 Lenspack reads a dashboard as a board: charts become widgets, markdown blocks become text widgets, and the layout

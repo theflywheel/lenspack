@@ -478,7 +478,7 @@ export function packRuntime(o: PackRuntimeOptions) {
    * (a measure or an example on a dataset no longer kept, a scope clause on a dimension the pack lacks) is refused with
    * nothing changed; one that passes calls `commit` (which saves the narrowing), then swaps the pack in.
    */
-  function rebuild(candidate: { fetch: () => Promise<SupersetDataset[]>; scope: unknown }, commit: () => void) {
+  function rebuild(candidate: { fetch: () => Promise<SupersetDataset[]>; scope: unknown }, commit: () => void, o2: { /** Only check: nothing is committed or swapped (a deployment with several packs checks them all first). */ dry?: boolean } = {}) {
     return serial(async (): Promise<{ ok: true; warnings: string[] } | { ok: false; status: number; problems: string[] }> => {
       const current = now();
       let datasets: SupersetDataset[];
@@ -503,6 +503,7 @@ export function packRuntime(o: PackRuntimeOptions) {
       }
       const added = built.findings.filter((f) => !was.includes(f));
       if (added.length) return { ok: false, status: 400, problems: added };
+      if (o2.dry) return { ok: true, warnings: [...built.warnings, ...built.scopeWarnings] };
       commit();
       live = { ...built, datasets, overlay, version: current.version, layer: current.layer, ...(current.notApplied ? { notApplied: current.notApplied } : {}) };
       await o.swap(live);

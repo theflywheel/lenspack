@@ -216,7 +216,7 @@ export function signedClient(req: IncomingMessage, key: string | null, now = Dat
  * boards it may not open (other people's own dashboards) and, under dashboardScope: listed, the only boards the
  * assistant is on (onlyBoards). All only narrow.
  */
-export type CallerFacts = (id: Identity, o: { edit: boolean }) => Promise<{ editScope?: EditScopeFacts; hiddenBoards?: string[]; onlyBoards?: string[] }>;
+export type CallerFacts = (id: Identity, o: { edit: boolean }) => Promise<{ editScope?: EditScopeFacts; hiddenBoards?: string[]; onlyBoards?: string[]; /** With several packs: the one pack a request on a dashboard may open, its dashboard's. */ packs?: string[] }>;
 
 /** Lenspack's name for a Superset dashboard's board. */
 const DASHBOARD_BOARD = /^superset-\d+$/;
@@ -272,7 +272,15 @@ const decodePart = (s: string | undefined) => {
  * With a host policy (hostPolicy: superset), the user's own Superset roles, dataset access and row-level security
  * come with them, and policy narrows every query by those rather than by the service account's.
  */
-export function supersetAuth(key: () => string | null, policy: EditPolicy | (() => EditPolicy), editsOn: () => boolean = () => true, host?: HostPolicy | { current: () => HostPolicy | undefined }, extra?: CallerFacts, rights: Rights = supersetRights()): AuthAdapter {
+export function supersetAuth(
+  key: () => string | null,
+  policy: EditPolicy | (() => EditPolicy),
+  editsOn: () => boolean = () => true,
+  /** The host policy in force, for this request: with several packs, the one over the pack the request is about. */
+  host?: HostPolicy | { current: (req: IncomingMessage, id: Identity) => HostPolicy | undefined | Promise<HostPolicy | undefined> },
+  extra?: CallerFacts,
+  rights: Rights = supersetRights(),
+): AuthAdapter {
   return {
     kind: "superset",
     // Superset's role names, read by the deployment's role rules: the admin role and the usage right.
@@ -295,9 +303,10 @@ export function supersetAuth(key: () => string | null, policy: EditPolicy | (() 
       const facts = extra ? await extra(id, { edit: !!caller.edit }) : {};
       if (facts.editScope) caller = { ...caller, editScope: facts.editScope };
       if (facts.onlyBoards) caller = { ...caller, onlyBoards: facts.onlyBoards };
+      if (facts.packs) caller = { ...caller, packs: facts.packs };
       const ownHidden = facts.hiddenBoards ?? [];
       // The host policy in force (an admin may turn it on while the server runs, never off).
-      const hostNow = host && typeof host === "object" ? host.current() : host;
+      const hostNow = host && typeof host === "object" ? await host.current(req, id) : host;
       if (!hostNow) return ownHidden.length ? { ...caller, hiddenBoards: ownHidden } : caller;
       const access = await hostNow(id.u, id.r);
       // The dashboard Superset just checked this user may view opens, whatever an older answer said.

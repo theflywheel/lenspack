@@ -117,7 +117,8 @@ How the code is laid out and how a request moves through it.
 - [Choose a host](hosts/README.md)
 - [Apache Superset](hosts/superset/README.md): [install](hosts/superset/install.md),
   [datasets and dashboards](hosts/superset/datasets-and-dashboards.md),
-  [computed charts](hosts/superset/computed-charts.md), [who is asking](hosts/superset/identity.md),
+  [computed charts](hosts/superset/computed-charts.md), [several packs](hosts/superset/packs.md),
+  [who is asking](hosts/superset/identity.md),
   [the settings page](hosts/superset/settings.md), [supported versions](hosts/superset/versions.md),
   [upgrading](hosts/superset/upgrading.md)
 - [The standalone server](hosts/serve.md)

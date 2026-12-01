@@ -146,7 +146,8 @@ export function personalRoutes(o: PersonalRoutesOptions) {
       const b = await body(req);
       const str = (k: string) => (typeof b[k] === "string" ? (b[k] as string) : "");
       if (path === "/_superset/my/dashboards") {
-        if (b.copy !== true) return send(await personal.create(who, str("title"), base)), true;
+        // A blank one is made on the dashboard the request was signed for, which picks its pack when there are several.
+        if (b.copy !== true) return send(await personal.create(who, str("title"), base, typeof id?.d === "number" ? id.d : null)), true;
         const here = await signedFor(id, url);
         if (!here) return o.reply(res, 403, unsigned), true;
         if (here.outOfScope) return o.reply(res, 403, outOfScope), true;

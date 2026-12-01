@@ -619,7 +619,8 @@
       if (features.overlay === false) { if (down) setDown(false); return hideAll(); }
       var again = !!current && current.board === b.board;
       // supersetRoot: where Superset runs on its host ("" or "/superset"), for links to Superset's own pages.
-      current = { key: key, board: b.board, title: b.title, pack: info.pack, examples: info.examplesByLang || info.examples, supersetRoot: info.supersetRoot || "" };
+      // The dashboard picks the pack its questions go to (bind says which); a server from before packs says it in info.
+      current = { key: key, board: b.board, title: b.title, pack: b.pack || info.pack, examples: b.examplesByLang || info.examplesByLang || info.examples, supersetRoot: info.supersetRoot || "" };
       lastHealth = Date.now();
       if (down) setDown(false);
       // Back after a restart with the chat already showing: nothing more to do.
