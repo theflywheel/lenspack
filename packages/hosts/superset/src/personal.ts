@@ -56,10 +56,15 @@ export type PersonalEvent = {
 export type PersonalOptions = {
   client: SupersetClient;
   store: SupersetBoards;
-  /** The pack, or how to read the one in force (an admin can change it while the server runs). */
-  pack: Pack | (() => Pack);
-  /** Binds a dashboard to a board (reading it from Superset) and returns the board's id. */
-  bindBoard: (dashboard: number) => Promise<string>;
+  /** The pack, or how to read the one in force for a board (an admin can change it while the server runs). */
+  pack: Pack | ((board?: string) => Pack);
+  /** Binds a dashboard to a board (reading it from Superset, under its pack when there are several) and returns the board's id. */
+  bindBoard: (dashboard: number, pack?: string) => Promise<string>;
+  /**
+   * With several packs: the pack a new dashboard of someone's own belongs to, from the dashboard it is copied from or
+   * made on (null: neither). Undefined refuses to make it. Absent: one pack, nothing to choose.
+   */
+  packOfNew?: (dashboard: number | null) => Promise<string | undefined>;
   links: RecordStore<PersonalDashboard>;
   layouts: RecordStore<SavedLayout>;
   /** Read on every request, so an admin's change applies at once. */
@@ -89,13 +94,13 @@ export type SignedRights = { dashboard: number | null; view: boolean; edit: bool
 
 export function personalDashboards(o: PersonalOptions) {
   const { client, store } = o;
-  const packNow = () => (typeof o.pack === "function" ? o.pack() : o.pack);
+  const packNow = (board?: string) => (typeof o.pack === "function" ? o.pack(board) : o.pack);
   const log = o.log ?? (() => {});
   const now = () => (o.now ?? (() => new Date()))().toISOString();
   const newId = o.newId ?? (() => `l_${Math.random().toString(36).slice(2, 10)}`);
   const audit = (who: PersonalActor, action: string, outcome: PersonalAuditEvent["outcome"], board?: string, detail?: string) => {
     try {
-      o.audit?.({ at: now(), user: who.user, pack: packNow().pack, ...(board ? { board } : {}), action, outcome, ...(detail ? { detail: detail.slice(0, 300) } : {}) });
+      o.audit?.({ at: now(), user: who.user, pack: packNow(board).pack, ...(board ? { board } : {}), action, outcome, ...(detail ? { detail: detail.slice(0, 300) } : {}) });
     } catch (e) {
       log(`audit failed: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -139,9 +144,16 @@ export function personalDashboards(o: PersonalOptions) {
     return mine.filter((d) => ok.has(d.board));
   }
 
-  async function record(who: PersonalActor, dashboard: number, title: string, from: number | null, charts: number[]) {
-    const board = await o.bindBoard(dashboard);
-    const link: PersonalDashboard = { dashboard, board, owner: who.user, ownerId: who.userId!, title, from, createdAt: now(), charts };
+  /** The pack a new dashboard belongs to (several packs), or why it can't be made; {} with one pack. */
+  async function packForNew(near: number | null): Promise<{ pack?: string } | { refused: string }> {
+    if (!o.packOfNew) return {};
+    const pack = await o.packOfNew(near);
+    return pack ? { pack } : { refused: "Open one of the assistant's dashboards first: a dashboard of your own belongs to the same data as the one you make it from." };
+  }
+
+  async function record(who: PersonalActor, dashboard: number, title: string, from: number | null, charts: number[], pack?: string) {
+    const board = await o.bindBoard(dashboard, pack);
+    const link: PersonalDashboard = { dashboard, board, owner: who.user, ownerId: who.userId!, title, from, ...(pack ? { pack } : {}), createdAt: now(), charts };
     await o.links.put(String(dashboard), link);
     return link;
   }
@@ -153,13 +165,15 @@ export function personalDashboards(o: PersonalOptions) {
   const PRIVATE_DRAFT = { published: false, roles: [] as number[] };
 
   /** A new, empty dashboard of the person's own. */
-  async function create(who: PersonalActor, title: string, base = ""): Promise<PersonalResult<PersonalDashboardRef>> {
+  async function create(who: PersonalActor, title: string, base = "", near: number | null = null): Promise<PersonalResult<PersonalDashboardRef>> {
     const v = mayCreateDashboard(who, o.limits(), (await mineOf(who)).length);
     if (!v.ok) return denied(who, "dashboard-create", v);
+    const packed = await packForNew(near);
+    if ("refused" in packed) return { ok: false, error: packed.refused, code: "missing" };
     const name = title.trim().slice(0, 160) || "My dashboard";
     // A layout Superset can draw from the start (ROOT → GRID), so the first change to it has nothing to repair.
     const made = await client.post<{ id: number }>("/api/v1/dashboard/", { dashboard_title: name, owners: [who.userId], position_json: JSON.stringify(withRoot({})), ...PRIVATE_DRAFT });
-    const link = await record(who, made.id, name, null, []);
+    const link = await record(who, made.id, name, null, [], packed.pack);
     audit(who, "dashboard-create", "ok", link.board, `dashboard ${made.id} “${name}”`);
     emit(who, "personal-dashboard", "create", `superset-${made.id}`, { dashboard: made.id });
     return { ok: true, dashboard: made.id, board: link.board, title: name, url: urlOf(base, made.id) };
@@ -169,6 +183,8 @@ export function personalDashboards(o: PersonalOptions) {
   async function copy(who: PersonalActor, source: SignedRights & { dashboard: number }, title?: string, base = ""): Promise<PersonalResult<PersonalDashboardRef & { from: number }>> {
     const v = mayCopyDashboard(who, o.limits(), (await mineOf(who)).length, source);
     if (!v.ok) return denied(who, "dashboard-copy", v, `superset-${source.dashboard}`);
+    const packed = await packForNew(source.dashboard);
+    if ("refused" in packed) return { ok: false, error: packed.refused, code: "missing" };
     const [{ result: dash }, { result: charts }] = await Promise.all([
       client.get<{ result: Dash }>(`/api/v1/dashboard/${source.dashboard}`),
       client.get<{ result: { id: number }[] }>(`/api/v1/dashboard/${source.dashboard}/charts`),
@@ -209,7 +225,7 @@ export function personalDashboards(o: PersonalOptions) {
     }
     const newCharts = [...map.values()];
     for (const c of newCharts) await client.put(`/api/v1/chart/${c}`, { owners: [who.userId] }).catch((e) => log(`chart ${c}: could not make it ${who.user}'s: ${e.message}`));
-    const link = await record(who, id, name, source.dashboard, newCharts);
+    const link = await record(who, id, name, source.dashboard, newCharts, packed.pack);
     audit(who, "dashboard-copy", "ok", link.board, `dashboard ${id} “${name}” from ${source.dashboard} (${newCharts.length} charts copied)`);
     emit(who, "personal-dashboard", "copy", `superset-${id}`, { dashboard: id, from: source.dashboard, charts: newCharts.length });
     return { ok: true, dashboard: id, board: link.board, title: name, url: urlOf(base, id), from: source.dashboard };
@@ -320,7 +336,7 @@ export function personalDashboards(o: PersonalOptions) {
     const written = await store
       .replaceFrom(
         target.board,
-        (board, locked) => ((previous = board.version), fitSavedLayout(got.layout.config, board.config, packNow(), { ctx: target.ctx, capabilities: target.capabilities, savedLocked: got.layout.locked, targetLocked: locked })),
+        (board, locked) => ((previous = board.version), fitSavedLayout(got.layout.config, board.config, packNow(target.board), { ctx: target.ctx, capabilities: target.capabilities, savedLocked: got.layout.locked, targetLocked: locked })),
         { source: "layout", summary: `applied saved layout “${got.layout.name}”`, ...(check ? { check: async (before: BoardConfig, after: BoardConfig) => (refused = await check(who, target.board, before, after)) } : {}) },
       )
       .catch((e: Error) => {
@@ -428,7 +444,7 @@ export function personalDashboards(o: PersonalOptions) {
         const [d, l] = await Promise.all([mineOf(who).then(shownOf), o.layouts.list()]);
         return { dashboards: d.map((x) => ({ dashboard: x.dashboard, board: x.board, title: x.title, url: urlOf(base, x.dashboard) })), layouts: layoutsShownTo(who, l).map((x) => ({ id: x.id, name: x.name, from: x.source.title, savedAt: x.savedAt })) };
       },
-      createDashboard: (title) => create(who, title, base),
+      createDashboard: (title) => create(who, title, base, here.dashboard),
       copyDashboard: (title) => copy(who, here, title, base),
       async deleteDashboard(which) {
         const d = await findMine(who, which);

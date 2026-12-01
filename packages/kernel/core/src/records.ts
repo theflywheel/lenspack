@@ -37,6 +37,8 @@ export type PersonalDashboard = {
   title: string;
   /** The dashboard it was copied from; null for a blank one. */
   from: number | null;
+  /** The pack it belongs to, on a deployment with several (the pack of the dashboard it was made from or on). */
+  pack?: string;
   createdAt: string;
   /** Charts made for it (the copies of the original's charts): removed with it when nothing else uses them. */
   charts: number[];

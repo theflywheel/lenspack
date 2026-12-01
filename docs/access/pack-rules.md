@@ -2,7 +2,9 @@
 
 This page covers the rules a deployment writes in `lenspack.yaml` to decide who may open each pack, which of its keys
 they may use, and which rows. A rule can match a user, a role or an identity attribute. It is for operators of the
-standalone server. Inside Superset, Superset's own access does this job; see [Access inside Superset](superset.md).
+standalone server, and for Superset deployments with [several packs](../hosts/superset/packs.md#who-may-use-a-pack),
+where the same rules match Superset roles and users (`access:` in `superset.yaml`), on top of Superset's own access
+(see [Access inside Superset](superset.md)).
 
 ## Writing rules
 
@@ -110,7 +112,8 @@ Pack descriptions, instructions and hints are shown to everyone who may open the
 ## Why rules live in `lenspack.yaml`
 
 Access rules live in the deployment's config, not in the pack, because role names belong to a deployment and one
-pack serves several.
+pack serves several. In Superset they sit beside the pack's datasets and dashboards in `superset.yaml`, for the same
+reason.
 
 ---
 

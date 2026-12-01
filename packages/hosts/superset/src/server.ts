@@ -14,10 +14,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { type PersonalDashboard, type SavedLayout, type ScopeClause, memoryStore } from "@lenspack/core";
-import { type EditScope, type TabActor, adminSurfaceFrom, boardRights, boardScopeLine, boardsInScope, surfacePlan, decide, editScopeFacts, editScopeFrom, editScopeWarning, hiddenPersonalBoards, inBoardScope, personalLimitsFrom, principalOf, shownConfig } from "@lenspack/policy";
-import { type AdminConfig, type Budget, NO_STORE, type Runtime, TYPES, accessRights, adminAccessSetup, adminRoutes, adminSettings, adminSignIn, json, packLayerStore, readJson as readJsonBody, presentedKey, asSettingsWriter, revisionTag, resolveSecrets, rotatingAudit, scriptJson, settingsGrants, settingsRoster, settingsStore, startRuntime, startingServer, usageReport, userAccessSetup } from "@lenspack/serve";
+import { type EditScope, type TabActor, adminSurfaceFrom, boardRights, boardScopeFrom, boardScopeLine, boardsInScope, surfacePlan, decide, editScopeFacts, editScopeFrom, editScopeWarning, hiddenPersonalBoards, inBoardScope, personalLimitsFrom, principalOf, shownConfig } from "@lenspack/policy";
+import { type AdminConfig, type Budget, NO_STORE, type Runtime, TYPES, accessRights, apiRoute, adminAccessSetup, adminRoutes, adminSettings, adminSignIn, json, packLayerStore, readJson as readJsonBody, presentedKey, asSettingsWriter, revisionTag, resolveSecrets, rotatingAudit, scriptJson, settingsGrants, settingsRoster, settingsStore, startRuntime, startingServer, usageReport, userAccessSetup } from "@lenspack/serve";
 import { NOT_TURNED_ON_MESSAGE, type PackLayer, type PackRisk, applyPackLayer, type Principal, type QuerySafetyConfig, RUNTIME_CONFIG, type Rights, adminRights, mayUse, narrowRights, packRisks, recordRights } from "@lenspack/policy";
-import { guardedConnector, querySlots } from "@lenspack/engine";
+import { type Connector, guardedConnector, querySlots } from "@lenspack/engine";
 import YAML from "yaml";
 
 import { identityKeeper, identityKey, serviceAccount } from "./bootstrap";
@@ -26,9 +26,10 @@ import { supersetClient } from "./client";
 import { SUPERSET_CAPABILITIES, supersetConnector } from "./connector";
 import { OUT_OF_SCOPE_MESSAGE, dashboardBoard, dashboardLabel, dashboardScopeFrom, madeBoards } from "./dashboard-scope";
 import { examplesByLanguage, examplesFor } from "./examples";
-import { accessFallbackFrom, supersetPolicy, viewableDashboards } from "./access";
-import { type CallerFacts, DEFAULT_SUPERSET_ADMINS, type Identity, callerOf, canEdit, editPolicyFrom, hostPolicyFrom, identityOf, pathRefusal, roleRulesFrom, rolesOf, signedClient, supersetAuth, supersetRights, userIdOf } from "./identity";
-import { type LivePack, buildPack, packRuntime } from "./pack-runtime";
+import { type HostPolicy, accessFallbackFrom, supersetPolicy, viewableDashboards } from "./access";
+import { type CallerFacts, DEFAULT_SUPERSET_ADMINS, type Identity, callerOf, canEdit, editPolicyFrom, hostPolicyFrom, identityOf, pathRefusal, roleRulesFrom, rolesOf, signedBoard, signedClient, supersetAuth, supersetRights, userIdOf } from "./identity";
+import { type LivePack, type PackRuntime, buildPack, packRuntime } from "./pack-runtime";
+import { type PackSpec, listedPacks, packSpecsFrom, packView } from "./packs";
 import { personalDashboards } from "./personal";
 import { supersetQuerySafety } from "./query-safety";
 import { datasetFacts, dryRun, dryRunText, exampleRefusals } from "./dry-run";
@@ -121,8 +122,16 @@ export type SupersetConfig = AdminConfig & {
    * it). LENSPACK_ADMIN_SURFACE wins. Under auth.adminAccess: password, the pages are always separate.
    */
   admin?: { surface?: "split" | "superset" | "separate" };
-  /** Superset datasets by id, or by table name (schema.table or table). */
-  datasets: (number | string)[];
+  /** Superset datasets by id, or by table name (schema.table or table). With packs:, each pack names its own. */
+  datasets?: (number | string)[];
+  /**
+   * Several packs on one Superset (docs/hosts/superset/packs.md): each with its name, datasets, dashboards, and optional
+   * row scope, overlay and access rules. A dashboard belongs to at most one pack, and picks the pack its questions go
+   * to. Without packs:, the top-level datasets, scope, dashboards and overlay are one pack, as before.
+   */
+  packs?: { name: string; extends?: string; datasets: (number | string)[]; dashboards: number[]; scope?: ScopeClause[]; overlay?: Overlay; access?: unknown[] }[];
+  /** Words several packs share, by name (a pack takes them with extends:): any overlay part but pack and panel. */
+  templates?: Record<string, Overlay>;
   /**
    * The pack's own row scope: filters every answer carries, for everyone, whatever they ask or pick on a dashboard
    * (one campaign: [{ dimension: campaign, op: eq, value: "2026-spring" }]). Each names a dimension; one with an
@@ -181,7 +190,11 @@ export type SupersetConfig = AdminConfig & {
   budget?: Budget;
 };
 
+/** The refusal on a dashboard whose pack's access rules leave the person out. */
+const NOT_IN_PACK_MESSAGE = "The assistant isn't turned on for you on this dashboard.";
 const web = join(dirname(fileURLToPath(import.meta.url)), "..", "web");
+/** A binding over no datasets: Superset's access asked about dashboards only. */
+const emptyBinding = (): Binding => ({ datasets: new Map(), entityOf: new Map(), metrics: new Map(), measureOf: new Map(), columns: new Map(), dimensionOf: new Map(), geo: new Map() });
 /** The admin routes an admin API key may call (docs/access/admin-api.md); every other path refuses a key. */
 const KEY_ROUTE = /^\/_(superset|admin)\/(whoami|admin|settings|turns|audit|telemetry|audio|cache|personal|limits|tabs|usage)(\/|$)/;
 
@@ -192,10 +205,26 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
   const log = (s: string) => console.error(`lenspack-superset: ${s}`);
   const supersetUrl = config.superset?.url ?? env.LENSPACK_SUPERSET_URL;
   if (!supersetUrl) throw new Error(`${file}: say where Superset's API is, as superset.url or LENSPACK_SUPERSET_URL`);
-  // Which dashboards the assistant works on: checked before anything else, so a mistake stops the start at once.
+  // The packs (packs.ts): the top-level datasets, scope, dashboards and overlay as one, or several under packs:. Checked
+  // before anything else, with which dashboards the assistant works on, so a mistake stops the start at once.
+  const rawFile = YAML.parse(readFileSync(file, "utf8")) as Record<string, unknown> | null;
+  const { specs, several } = (() => {
+    try {
+      return packSpecsFrom(config as unknown as Record<string, unknown>, rawFile, [], env);
+    } catch (e) {
+      throw new Error(`${file}: ${(e as Error).message}`);
+    }
+  })();
   const dashboardScope = (() => {
     try {
-      return dashboardScopeFrom(config, env);
+      if (!several) {
+        const d = dashboardScopeFrom(config, env);
+        specs[0]!.dashboards = d.dashboards;
+        return d;
+      }
+      // With several packs, the assistant works on the dashboards they list (and people's own copies of them).
+      const all = [...new Set(specs.flatMap((p) => p.dashboards))];
+      return { dashboards: all, scope: boardScopeFrom("listed", all.map(dashboardBoard), { scope: "dashboardScope", list: "packs[].dashboards" }) };
     } catch (e) {
       throw new Error(`${file}: ${(e as Error).message}`);
     }
@@ -256,7 +285,8 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
   if (config.scope !== undefined && config.scope !== null && !Array.isArray(config.scope)) throw new Error(`${file}: scope must be a list of filters, like [{ dimension: campaign, op: eq, value: 2026-spring }]`);
   boundary = boundarySetup({
     deploy: {
-      datasets: config.datasets,
+      // With several packs, every pack's datasets: an admin may narrow them, and each pack keeps the ones left.
+      datasets: several ? [...new Map(specs.flatMap((p) => p.datasets).map((d) => [String(d), d])).values()] : (config.datasets ?? []),
       scope: (config.scope as unknown[] | undefined) ?? [],
       dashboards: dashboardScope.scope,
       hostPolicy,
@@ -272,8 +302,8 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
     },
     settings: admin.settings,
     log,
-    // Other datasets or another scope: the pack built again over them, checked as any pack change, then swapped in.
-    rebuild: (next, commit) => packs.rebuild({ fetch: () => fetchDatasets(client, [...next.datasets], { log }), scope: next.scope }, commit),
+    // Other datasets or another scope: the packs built again over them, checked as any pack change, then swapped in.
+    rebuild: (next, commit) => rebuildAll(next, commit),
   });
   const bNow = () => boundary!.now();
 
@@ -303,61 +333,120 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
   client = supersetClient({ url: supersetUrl, username: account.username, password: account.password });
   // Each dataset is retried inside fetchDatasets when its answer comes back wrong (another dataset's, incomplete); a
   // request that fails is the start-up's to try again, so it says so once, with the wait.
-  const fetchNow = () => fetchDatasets(client, [...bNow().datasets], { log });
-  const datasets = await step("reading the datasets from Superset", () => fetchDatasets(client, [...bNow().datasets], { log, retryErrors: false }));
+  // The datasets a pack reads: its own (with several packs) or the deployment's, within the boundary an admin may narrow.
+  const inBoundary = (d: number | string) => bNow().datasets.some((x) => String(x) === String(d));
+  const datasetsOf = (spec: PackSpec) => (several ? spec.datasets.filter(inBoundary) : [...bNow().datasets]);
+  const fetchFor = (spec: PackSpec) => fetchDatasets(client, datasetsOf(spec), { log });
+  const initial = await step("reading the datasets from Superset", () => Promise.all(specs.map((spec) => fetchDatasets(client, datasetsOf(spec), { log, retryErrors: false }))));
   // What differs between Superset 5 and 6 on this side: the default basemap of the maps Lenspack writes.
   const superset = await supersetVersion(client);
   // A switched-off heatmap or map is refused by the connector's capabilities, read on every check.
   const on = (f: "heatmap" | "maps") => admin.features.on(f);
   const switchedOff = () => ({ ...(on("heatmap") ? {} : { heatmap: false }), ...(on("maps") ? {} : { points: false }) });
-  // The pack: the deploy config's overlay, with the changes admins made while the server ran laid over it (pack-runtime.ts,
-  // docs/hosts/superset/pack-runtime.md). A column or metric the pack can't use is left out or renamed with a warning,
-  // never a failed start; so are mistakes in the overlay (a measure on a column that isn't there). Saved changes that no
-  // longer build are set aside for the deploy config alone, said in the log and in the settings API.
-  const packStore = packLayerStore(stateDir, { log });
-  /** The pack's version in force and who made it, for an open admin page to notice a change made elsewhere. */
-  const packRevision = () => {
-    const v = live().version;
-    const by = packStore.get(v);
-    return { pack: { version: v, ...(v && by ? { by: by.by, at: by.at } : {}) } };
+
+  /**
+   * One pack as it runs: its runtime (the deploy config's overlay, with the changes admins made while the server ran laid
+   * over it: pack-runtime.ts, docs/hosts/superset/pack-runtime.md), its own row scope, its connector and its Superset
+   * access. A column or metric the pack can't use is left out or renamed with a warning, never a failed start; so are
+   * mistakes in the overlay. Saved changes that no longer build are set aside for the deploy config alone.
+   */
+  type Slot = {
+    spec: PackSpec;
+    name: string;
+    runtime: PackRuntime;
+    layers: ReturnType<typeof packLayerStore>;
+    live: () => LivePack;
+    /** The pack's own context: its row scope, which every query anyone runs on it carries (decide() adds it to theirs). */
+    scope: ReturnType<typeof packScope>;
+    ctx: { scope?: ScopeClause[] };
+    /** Replaced whole when the pack changes (swapPack): a turn already running keeps the one it began with. */
+    connector: Connector;
+    exampleRisks: PackRisk[];
+    /** Each user's Superset access over this pack's datasets (hostPolicy: superset). */
+    policy: HostPolicy;
   };
-  const packs = packRuntime({
-    base: config.overlay ?? {},
-    // The overlay as the file writes it, env: references kept, for the export.
-    raw: (YAML.parse(readFileSync(file, "utf8")) as SupersetConfig | null)?.overlay ?? {},
-    // The deploy config's scope, with any clauses an admin added (boundary): the pack is checked against it.
-    scope: () => bNow().scope,
-    scopeWords: (w) => {
-      const n = boundary!.deploy.scope.length;
-      const i = Number(/^scope\[(\d+)\]/.exec(w)?.[1] ?? -1);
-      return i >= n ? `the scope clause an admin added, ${w.replace(/^scope\[\d+\]/, `scope[${i - n}]`)}` : `the deploy config's ${w}`;
-    },
-    store: packStore,
-    fetch: fetchNow,
-    capabilities: () => ({ ...SUPERSET_CAPABILITIES, ...switchedOff() }),
-    mapStyle: defaultMapStyle(superset.major),
-    swap: (l) => swapPack(l),
-    log,
+  // The pack's own row scope: with several packs, its own clauses; then the deployment's and any an admin added (boundary).
+  const scopeOf = (spec: PackSpec) => [...spec.scope, ...bNow().scope];
+  const scopeWordsOf = (spec: PackSpec) => (w: string) => {
+    const own = spec.scope.length;
+    const n = boundary!.deploy.scope.length;
+    const i = Number(/^scope\[(\d+)\]/.exec(w)?.[1] ?? -1);
+    if (i >= 0 && i < own) return `pack ${spec.name}'s ${w}`;
+    if (i >= own + n) return `the scope clause an admin added, ${w.replace(/^scope\[\d+\]/, `scope[${i - own - n}]`)}`;
+    return `the deploy config's ${w.replace(/^scope\[\d+\]/, `scope[${i - own}]`)}`;
+  };
+  const connectorFor = (binding: Binding) => guardedConnector(supersetConnector(client, binding, { log, capabilities: switchedOff }), safety.guard, { slots });
+  const slotsByName = new Map<string, Slot>();
+  const packList: Slot[] = specs.map((spec, i) => {
+    const slot = { spec, exampleRisks: [] } as unknown as Slot;
+    const say = several ? (line: string) => log(`pack ${spec.name}: ${line.replace(/^pack: /, "")}`) : log;
+    slot.layers = several ? packLayerStore(stateDir, { log: say, file: `pack-layer.${spec.name}.json` }) : packLayerStore(stateDir, { log });
+    slot.runtime = packRuntime({
+      base: spec.overlay,
+      // The overlay as the file writes it, env: references kept, for the export.
+      raw: spec.raw,
+      // The pack's scope, with any clauses an admin added (boundary): the pack is checked against it.
+      scope: () => scopeOf(spec),
+      scopeWords: scopeWordsOf(spec),
+      store: slot.layers,
+      fetch: () => fetchFor(spec),
+      capabilities: () => ({ ...SUPERSET_CAPABILITIES, ...switchedOff() }),
+      mapStyle: defaultMapStyle(superset.major),
+      swap: (l) => swapPack(slot, l),
+      log: say,
+    });
+    const built = slot.runtime.start(initial[i]!);
+    slot.name = built.pack.pack;
+    slot.live = () => slot.runtime.live();
+    slot.scope = packScope(scopeOf(spec), built.pack);
+    slot.ctx = slot.scope.clauses.length ? { scope: slot.scope.clauses } : {};
+    slot.policy = supersetPolicy({ client, binding: () => slot.live().binding, log, dashboards: () => Object.values(dashboards), fallback: () => bNow().accessFallback });
+    slotsByName.set(slot.name, slot);
+    return slot;
   });
-  const first = packs.start(datasets);
-  const packName = first.pack.pack;
-  const live = () => packs.live();
-  // In a pack outside UTC, a dataset whose series Superset can't draw in that zone is said now, not found one question at a time.
-  for (const w of first.warnings) log(`warning: ${w}`);
-  log(`pack ${packName}: ${Object.keys(first.pack.entities).length} datasets, ${first.pack.dimensions.length} dimensions, ${first.pack.measures.length} measures`);
-  // The pack's own context: its row scope, which every query anyone runs carries (decide() adds it to theirs): the
-  // deploy config's clauses, and any an admin added (boundary). Set again when the pack is (swapPack).
-  let scope = packScope(bNow().scope, first.pack);
-  for (const w of scope.warnings) log(`warning: ${w}`);
-  let packCtx: { scope?: ScopeClause[] } = scope.clauses.length ? { scope: scope.clauses } : {};
-  const scopeLine = () => scope.clauses.map((c) => `${c.entity ? `${c.entity}.` : ""}${c.dimension} ${c.op} ${JSON.stringify(c.value)}`).join("; ");
-  if (scope.clauses.length) log(`pack scope: ${scopeLine()}`);
-  log(`Superset ${superset.version ?? "5.x (no version reported)"}${config.overlay?.mapStyle ? "" : `; maps drawn on ${first.binding.mapStyle}`}`);
+  const first = packList[0]!.live();
+  const packName = packList[0]!.name;
+  /** The first (with one pack, the only) pack in force. */
+  const live = () => packList[0]!.live();
+  /** The pack's version in force and who made it, for an open admin page to notice a change made elsewhere. */
+  const versionOf = (slot: Slot) => {
+    const v = slot.live().version;
+    const by = slot.layers.get(v);
+    return { version: v, ...(v && by ? { by: by.by, at: by.at } : {}) };
+  };
+  const packRevision = () => ({ pack: versionOf(packList[0]!), ...(several ? { packs: Object.fromEntries(packList.map((s) => [s.name, versionOf(s)])) } : {}) });
+  const scopeLine = (slot: Slot) => slot.scope.clauses.map((c) => `${c.entity ? `${c.entity}.` : ""}${c.dimension} ${c.op} ${JSON.stringify(c.value)}`).join("; ");
+  for (const slot of packList) {
+    const l = slot.live();
+    // In a pack outside UTC, a dataset whose series Superset can't draw in that zone is said now, not found one question at a time.
+    for (const w of l.warnings) log(`warning: ${several ? `pack ${slot.name}: ` : ""}${w}`);
+    log(`pack ${slot.name}: ${Object.keys(l.pack.entities).length} datasets, ${l.pack.dimensions.length} dimensions, ${l.pack.measures.length} measures${several ? `; dashboards ${slot.spec.dashboards.join(", ")}${slot.spec.access ? `; ${slot.spec.access.length} access rule(s)` : ""}` : ""}`);
+    for (const w of slot.scope.warnings) log(`warning: ${several ? `pack ${slot.name}: ` : ""}${w}`);
+    if (slot.scope.clauses.length) log(`${several ? `pack ${slot.name} ` : "pack "}scope: ${scopeLine(slot)}`);
+  }
+  log(`Superset ${superset.version ?? "5.x (no version reported)"}${several || config.overlay?.mapStyle ? "" : `; maps drawn on ${first.binding.mapStyle}`}`);
+  /** Every pack's datasets, by entity: what dataset limits name (query safety) and telemetry says. The first pack's wins a shared key. */
+  const allDatasets = (): Binding => {
+    if (!several) return live().binding;
+    const datasets = new Map(live().binding.datasets);
+    for (const s of packList.slice(1)) for (const [e, d] of s.live().binding.datasets) if (!datasets.has(e)) datasets.set(e, d);
+    return { ...live().binding, datasets };
+  };
+  if (several) {
+    // One entity key for two different datasets: dataset limits and telemetry by that key can't tell them apart.
+    const seen = new Map<string, { id: number; pack: string }>();
+    for (const s of packList)
+      for (const [e, d] of s.live().binding.datasets) {
+        const was = seen.get(e);
+        if (was && was.id !== d.id) log(`warning: packs ${was.pack} and ${s.name} both call a dataset "${e}" (datasets ${was.id} and ${d.id}); query limits set for "${e}" apply to both. Give one another name with overlay.entities`);
+        else if (!was) seen.set(e, { id: d.id, pack: s.name });
+      }
+  }
   // Query safety: every query any caller sends (a board, the chat, the review) is checked against the deployment's
   // limits first, waits for one of maxConcurrent places, and is waited for at most timeoutSeconds.
   const safety = (() => {
     try {
-      return supersetQuerySafety({ config: config.querySafety, env, binding: () => live().binding, settings: admin.settings, log });
+      return supersetQuerySafety({ config: config.querySafety, env, binding: allDatasets, settings: admin.settings, log });
     } catch (e) {
       throw new Error(`${file}: ${(e as Error).message}`);
     }
@@ -365,20 +454,20 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
   for (const w of safety.warnings()) log(`warning: ${w}`);
   log(safety.line());
   const slots = querySlots(() => safety.current().server.maxConcurrent);
-  const connectorFor = (binding: Binding) => guardedConnector(supersetConnector(client, binding, { log, capabilities: switchedOff }), safety.guard, { slots });
-  // Risky definitions in the pack under the limits (a per-record column offered for grouping, a heavy dataset no time
+  for (const slot of packList) slot.connector = connectorFor(slot.live().binding);
+  // Risky definitions in a pack under the limits (a per-record column offered for grouping, a heavy dataset no time
   // range narrows, an example question the limits would refuse): said at start and whenever the pack changes, and in
   // the settings API. Warnings only; nothing is changed by them.
-  const risksNow = (): PackRisk[] => packRisks(live().pack, safety.current(), datasetFacts(live().datasets, live().binding));
-  let exampleRisks: PackRisk[] = [];
-  const checkPack = async () => {
-    for (const r of risksNow()) log(`${r.level === "warning" ? "warning" : "note"}: ${r.message}`);
-    exampleRisks = await exampleRefusals(live().pack, connector).catch(() => []);
-    for (const r of exampleRisks) log(`warning: ${r.message}`);
+  const named = (slot: Slot, r: PackRisk): PackRisk => (several ? { ...r, message: `pack ${slot.name}: ${r.message}` } : r);
+  const risksOf = (slot: Slot): PackRisk[] => packRisks(slot.live().pack, safety.current(), datasetFacts(slot.live().datasets, slot.live().binding)).map((r) => named(slot, r));
+  const risksNow = (): PackRisk[] => packList.flatMap(risksOf);
+  const exampleRisksNow = (): PackRisk[] => packList.flatMap((s) => s.exampleRisks);
+  const checkPack = async (slot: Slot) => {
+    for (const r of risksOf(slot)) log(`${r.level === "warning" ? "warning" : "note"}: ${r.message}`);
+    slot.exampleRisks = (await exampleRefusals(slot.live().pack, slot.connector).catch(() => [])).map((r) => named(slot, r));
+    for (const r of slot.exampleRisks) log(`warning: ${r.message}`);
   };
-  // Replaced whole when the pack changes (swapPack): a turn already running keeps the one it began with.
-  let connector = connectorFor(first.binding);
-  void checkPack();
+  for (const slot of packList) void checkPack(slot);
   const dashboards: Record<string, number> = Object.fromEntries(dashboardScope.dashboards.map((d) => [dashboardBoard(d), d]));
   log(`dashboards: ${boardScopeLine(dashboardScope.scope, dashboardLabel)}`);
   // People's own dashboards and saved layouts: kept in files in the state directory, behind RecordStore.
@@ -396,11 +485,46 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
     log,
   });
   log(tabsLine(tabs.rules()));
+  // Which pack a board belongs to (several packs): a listed dashboard's, else the pack of the person's own dashboard
+  // (kept on its link, or the one it was copied from), else none. With one pack, always that one.
+  const listed = listedPacks(specs);
+  // A dashboard just made for someone, before its link is written (personal.ts writes it right after binding).
+  const making = new Map<string, string>();
+  // What packOf found, for the readers that can't wait (an audit line, a saved layout fitted to a board).
+  const known = new Map<string, string>();
+  async function packOf(board: string, depth = 0): Promise<string | null> {
+    if (!several) return packName;
+    const found = listed.get(board) ?? making.get(board) ?? null;
+    if (found) return found;
+    const id = /^superset-(\d+)$/.exec(board)?.[1];
+    if (!id || depth > 8) return null;
+    const link = await links.get(id);
+    if (!link) return null;
+    const pack = link.pack && slotsByName.has(link.pack) ? link.pack : link.from !== null ? await packOf(dashboardBoard(link.from), depth + 1) : null;
+    if (pack) known.set(board, pack);
+    return pack;
+  }
+  const slotOf = async (board: string) => {
+    const name = await packOf(board);
+    return name ? (slotsByName.get(name) ?? null) : null;
+  };
+  /** The pack a board belongs to, from what is known now, else the first: only for naming (audit) and fitting a layout. */
+  const slotNow = (board?: string) => (board ? slotsByName.get(listed.get(board) ?? making.get(board) ?? known.get(board) ?? "") : undefined) ?? packList[0]!;
   const store = supersetBoards({
     inner: memoryStore(),
     client,
     pack: first.pack,
     binding: first.binding,
+    // With several packs, each board is read and written under its own pack's datasets.
+    ...(several
+      ? {
+          packFor: async (board: string) => {
+            const slot = await slotOf(board);
+            if (!slot) throw new Error(`${board} belongs to none of the packs`);
+            return { pack: slot.live().pack, binding: slot.live().binding };
+          },
+        }
+      : {}),
     dashboards,
     stateFile: statePath,
     log,
@@ -459,7 +583,7 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
   if (atStart.hostPolicy === "off")
     for (const line of [
       "WARNING: host policy is off (hostPolicy: off or LENSPACK_HOST_POLICY=off).",
-      `WARNING: anyone signed in to Superset can read all ${datasets.length} configured dataset(s) in full through Lenspack: the chat, the filter menus and the board API.`,
+      `WARNING: anyone signed in to Superset can read all ${new Set(initial.flat().map((d) => d.id)).size} configured dataset(s) in full through Lenspack: the chat, the filter menus and the board API.`,
       "WARNING: Superset's dataset permissions and row-level security do not apply to what Lenspack answers. Remove the setting to apply them (the default, hostPolicy: superset).",
     ])
       log(line);
@@ -474,23 +598,51 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
   // Set once the runtime starts (rt.setHost): hands the board API, the chat and saved answers a new pack.
   let setHost: Runtime["setHost"];
   /** A change to the pack is in force (pack-runtime.ts): everything that reads the pack gets the new one from the next request on. */
-  async function swapPack(l: LivePack) {
-    connector = connectorFor(l.binding);
+  async function swapPack(slot: Slot, l: LivePack) {
+    slot.connector = connectorFor(l.binding);
     // The row scope in force, over the new pack (an admin may have added clauses with it).
-    const was = scopeLine();
-    scope = packScope(bNow().scope, l.pack);
-    packCtx = scope.clauses.length ? { scope: scope.clauses } : {};
-    if (scopeLine() !== was) log(`pack scope: ${scopeLine() || "none"}`);
-    await setHost?.(packName, { pack: l.pack, packYaml: l.packYaml, connector, ctx: packCtx });
-    // Every bound dashboard is read again under the new pack, in the background: a chart may now match a measure, or no longer.
-    void store.setPack(l.pack, l.binding);
-    for (const w of [...l.warnings, ...l.scopeWarnings]) log(`warning: ${w}`);
-    void checkPack();
+    const was = scopeLine(slot);
+    slot.scope = packScope(scopeOf(slot.spec), l.pack);
+    slot.ctx = slot.scope.clauses.length ? { scope: slot.scope.clauses } : {};
+    if (scopeLine(slot) !== was) log(`${several ? `pack ${slot.name} ` : "pack "}scope: ${scopeLine(slot) || "none"}`);
+    await setHost?.(slot.name, { pack: l.pack, packYaml: l.packYaml, connector: slot.connector, ctx: slot.ctx });
+    // Every bound dashboard of the pack is read again under it, in the background: a chart may now match a measure, or no longer.
+    void store.setPack(l.pack, l.binding, several ? async (board) => (await packOf(board)) === slot.name : undefined);
+    for (const w of [...l.warnings, ...l.scopeWarnings]) log(`warning: ${several ? `pack ${slot.name}: ` : ""}${w}`);
+    void checkPack(slot);
   }
 
-  /** Binds a dashboard Lenspack knows the person may use (one they are on, or one just made for them). */
-  async function bindId(id: number) {
+  /**
+   * The boundary's datasets or scope changed (an admin narrowed it): every pack built again over what is left, checked
+   * first. With several packs all are checked before any is swapped in, so a narrowing one pack can't take changes none.
+   */
+  async function rebuildAll(next: ReturnType<typeof bNow>, commit: () => void) {
+    const candidate = (spec: PackSpec) => ({ fetch: () => fetchDatasets(client, several ? spec.datasets.filter((d) => next.datasets.some((x) => String(x) === String(d))) : [...next.datasets], { log }), scope: [...spec.scope, ...next.scope] });
+    if (!several) return packList[0]!.runtime.rebuild(candidate(packList[0]!.spec), commit);
+    const warnings: string[] = [];
+    for (const slot of packList) {
+      const r = await slot.runtime.rebuild(candidate(slot.spec), () => {}, { dry: true });
+      if (!r.ok) return { ...r, problems: r.problems.map((p) => `pack ${slot.name}: ${p}`) };
+    }
+    let committed = false;
+    for (const slot of packList) {
+      const r = await slot.runtime.rebuild(candidate(slot.spec), () => {
+        if (!committed) commit();
+        committed = true;
+      });
+      if (!r.ok) {
+        log(`warning: pack ${slot.name} could not be built again for the narrowed boundary after the check passed (${r.problems.join("; ")}); it keeps its datasets until the next change or restart`);
+        continue;
+      }
+      warnings.push(...r.warnings.map((w) => `pack ${slot.name}: ${w}`));
+    }
+    return { ok: true as const, warnings };
+  }
+
+  /** Binds a dashboard Lenspack knows the person may use (one they are on, or one just made for them, in `pack`). */
+  async function bindId(id: number, pack?: string) {
     const board = `superset-${id}`;
+    if (pack && several) making.set(board, pack);
     if (dashboards[board] === undefined) {
       dashboards[board] = id;
       await store.pull(board, true);
@@ -510,8 +662,10 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
   const personal = personalDashboards({
     client,
     store,
-    pack: () => live().pack,
+    pack: (board?: string) => slotNow(board).live().pack,
     bindBoard: bindId,
+    // With several packs, a dashboard of someone's own belongs to the pack of the one it is made from or on.
+    ...(several ? { packOfNew: async (dashboard: number | null) => (dashboard === null ? undefined : ((await packOf(dashboardBoard(dashboard))) ?? undefined)) } : {}),
     // "My dashboards" lists only those in the deployment's dashboard scope.
     boardScope: () => bNow().dashboards,
     links,
@@ -520,7 +674,7 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
     audit: auditLog?.audit,
     log,
     // Usage telemetry (docs/features/telemetry.md, item personal-dashboards): one event per action, if that item is on.
-    telemetry: (e) => void admin.app.telemetry?.event({ user: e.user, roles: e.roles, board: e.board ?? null, pack: packName }, { type: e.event, how: e.how, data: e.data }).catch((err: Error) => log(`telemetry: ${err.message}`)),
+    telemetry: (e) => void admin.app.telemetry?.event({ user: e.user, roles: e.roles, board: e.board ?? null, pack: slotNow(e.board ?? undefined).name }, { type: e.event, how: e.how, data: e.data }).catch((err: Error) => log(`telemetry: ${err.message}`)),
     // Applying a saved layout keeps to the tab rules (applyLayout already needs the edit right).
     tabCheck: (who, board, before, after) => tabs.check({ user: who.user, userId: who.userId ?? undefined, admin: adminRights(who).administer, edits: true }, board, before, after),
   });
@@ -550,7 +704,11 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
     const all = await links.list();
     const hidden = hiddenPersonalBoards(actorOf(id, rights), all);
     const only = boardsInScope(bNow().dashboards, madeBoards(all), { personalOn: limits().on });
-    return { ...(facts ? { editScope: facts } : {}), ...(hidden.length ? { hiddenBoards: hidden } : {}), ...(only ? { onlyBoards: only } : {}) };
+    // With several packs, a request on a dashboard may open that dashboard's pack only (none: no pack at all).
+    const signed = several ? signedBoard(id) : null;
+    const pack = signed ? await packOf(signed) : null;
+    const packs = signed ? { packs: pack ? [pack] : [] } : {};
+    return { ...(facts ? { editScope: facts } : {}), ...(hidden.length ? { hiddenBoards: hidden } : {}), ...(only ? { onlyBoards: only } : {}), ...packs };
   };
   /** What policy says this person may do on the dashboard Superset signed for: Superset's rights, narrowed by the deployment's facts. */
   const rightsOn = async (id: Identity) => {
@@ -572,20 +730,55 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
    * deployment's scope. Only the one Superset checked the user may view (the signed d), and only when policy puts it
    * in scope (a slug is read as its id first); a refusal for any other.
    */
-  async function bind(idOrSlug: string, signed: number | null | undefined, who: { onlyBoards?: readonly string[] }) {
+  async function bind(idOrSlug: string, signed: number | null | undefined, who: Principal) {
     const head = await client.get<{ result: { id: number; dashboard_title: string } }>(`/api/v1/dashboard/${encodeURIComponent(idOrSlug)}`);
     const id = head.result.id;
     if (signed !== id) return { refused: "Superset did not check your access to this dashboard." };
     const board = dashboardBoard(id);
     if (!inBoardScope(who, board)) return { refused: OUT_OF_SCOPE_MESSAGE, code: "out-of-scope" };
+    // The pack the dashboard belongs to, which its questions go to (several packs; with one, always that one).
+    const slot = await slotOf(board);
+    if (!slot) return { refused: OUT_OF_SCOPE_MESSAGE, code: "out-of-scope" };
+    // The pack's access rules (several packs): someone they leave out gets no button on its dashboards.
+    if (!decide(who, slot.live().pack, { name: slot.name, rules: slot.spec.access, host: slot.ctx, board })) return { refused: NOT_IN_PACK_MESSAGE, code: "not-in-pack" };
     if (dashboards[board] === undefined) {
       dashboards[board] = id;
       await store.pull(board, true);
       log(`bound dashboard ${id} (${head.result.dashboard_title})`);
     }
-    return { board, dashboard: id, title: head.result.dashboard_title, notes: store.notes.get(board) ?? [] };
+    return { board, dashboard: id, title: head.result.dashboard_title, notes: store.notes.get(board) ?? [], pack: slot.name, examplesByLang: examplesByLanguage(slot.live().overlay.examples) };
   }
 
+  /**
+   * The routes that change a pack while the server runs (<prefix>/settings/pack…), for the pack named by ?pack= (default:
+   * the first, with one pack the only). Each pack keeps its own versions.
+   */
+  const packRoutesFor = (prefix: string, o: Parameters<PackRuntime["routes"]>[1]) => {
+    const per = new Map(packList.map((slot) => [slot.name, slot.runtime.routes(prefix, o)]));
+    const root = `${prefix}/settings/pack`;
+    return async (req: IncomingMessage, res: ServerResponse, url: URL, who: Principal): Promise<boolean> => {
+      if (url.pathname !== root && !url.pathname.startsWith(`${root}/`)) return false;
+      const which = url.searchParams.get("pack") ?? packName;
+      const routes = per.get(which);
+      if (!routes) return json(res, 404, { error: `no pack ${which} (${packList.map((s) => s.name).join(", ")})` }, NO_STORE), true;
+      return routes(req, res, url, who);
+    };
+  };
+  /** One pack as the settings API shows it, on a deployment with several. */
+  const packDetails = (slot: Slot) => {
+    const l = slot.live();
+    return {
+      name: slot.name,
+      dashboards: slot.spec.dashboards,
+      datasets: l.datasets.map((d) => ({ id: d.id, table: d.table_name, schema: d.schema ?? null, entity: l.binding.entityOf.get(d.id) ?? null })),
+      dimensions: l.pack.dimensions.length,
+      measures: l.pack.measures.length,
+      scope: slot.scope.clauses,
+      access: slot.spec.access ?? null,
+      warnings: [...l.warnings, ...l.scopeWarnings],
+      packLayer: { version: l.version, fields: Object.keys(l.layer), ...(l.notApplied ? { notApplied: l.notApplied } : {}) },
+    };
+  };
   const send = (res: ServerResponse, status: number, body: string, type: string) => {
     res.writeHead(status, { "content-type": type, ...NO_STORE });
     res.end(body);
@@ -609,14 +802,14 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
   const panelChoice = panelSetting(admin.settings, config.overlay?.panel);
   const panelNow = panelChoice.value;
   // The suggested questions, from the pack in force (an admin can change them while the server runs).
-  const examples = () => examplesByLanguage(live().overlay.examples);
+  const examples = (slot: Slot = packList[0]!) => examplesByLanguage(slot.live().overlay.examples);
   // Where browsers reach Superset: the config's publicUrl, else what Superset's route says it was reached as, with
   // Superset's root (/superset when it runs below a path of its host).
-  const pageVars = (req: IncomingMessage) => {
+  const pageVars = (req: IncomingMessage, slot: Slot = packList[0]!) => {
     const fwd = (h: string) => String(req.headers[h] ?? "").split(",")[0]!.trim();
     const at = paths(req);
     const derived = fwd("x-forwarded-host") ? `${fwd("x-forwarded-proto") || "http"}://${fwd("x-forwarded-host")}${at.root}` : null;
-    return { pack: packName, panel: panelNow(), supersetPort, supersetUrl: config.superset?.publicUrl?.replace(/\/+$/, "") ?? derived, supersetRoot: at.root, base: at.base, examples: examples() };
+    return { pack: slot.name, panel: panelNow(), supersetPort, supersetUrl: config.superset?.publicUrl?.replace(/\/+$/, "") ?? derived, supersetRoot: at.root, base: at.base, examples: examples(slot) };
   };
   // The overlay runs on Superset's origin and calls this server: allow exactly that origin (publicUrl's, else
   // the same host on Superset's port). Mounted under Superset's own host (publicPath), the calls are same-origin.
@@ -638,32 +831,48 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
   const review = admin.review({
     stateDir,
     // Read through the pack in force: the definitions, open questions and the daily review follow a change to the pack.
-    hosts: [
-      {
-        name: packName,
-        get pack() {
-          return live().pack;
-        },
-        get connector() {
-          return connector;
-        },
-        get ctx() {
-          return packCtx;
-        },
+    hosts: packList.map((slot) => ({
+      name: slot.name,
+      get pack() {
+        return slot.live().pack;
       },
-    ],
+      get connector() {
+        return slot.connector;
+      },
+      get ctx() {
+        return slot.ctx;
+      },
+    })),
     events: auditLog ? (from) => auditLog.since(from) : undefined,
     audit: auditLog?.audit,
     prefix: "/_superset",
     adminName,
-    title: packName,
+    title: packList.map((s) => s.name).join(", "),
     log,
   });
   // The host and edit policies in force (boundary): an admin may turn the host policy on, or narrow the fallback and the
   // edit policy, while the server runs; never the reverse.
   const hostPolicyNow = () => bNow().hostPolicy;
-  const ownAccess = supersetPolicy({ client, binding: () => live().binding, log, dashboards: () => Object.values(dashboards), fallback: () => bNow().accessFallback });
-  const auth = supersetAuth(idKey, () => bNow().editPolicy, () => admin.features.on("boardEdits"), { current: () => (hostPolicyNow() === "superset" ? ownAccess : undefined) }, callerFacts, rights);
+  // Each user's Superset access is asked over the datasets of the pack a request is about: the pack in its path, else
+  // its dashboard's. A request about no pack (the admin pages, the list of dashboards) asks about dashboards only.
+  const noPack = several ? supersetPolicy({ client, binding: emptyBinding(), log, dashboards: () => Object.values(dashboards), fallback: () => bNow().accessFallback }) : null;
+  const policyFor = async (req: IncomingMessage, id: Identity): Promise<HostPolicy> => {
+    if (!several) return packList[0]!.policy;
+    const route = apiRoute(req.url);
+    let name: string | null = null;
+    if (route.api && route.pack) {
+      try {
+        name = decodeURIComponent(route.pack);
+      } catch {
+        name = null;
+      }
+    } else {
+      const signed = signedBoard(id);
+      name = signed ? await packOf(signed) : null;
+    }
+    return (name ? slotsByName.get(name)?.policy : undefined) ?? noPack!;
+  };
+  const auth = supersetAuth(idKey, () => bNow().editPolicy, () => admin.features.on("boardEdits"), { current: async (req, id) => (hostPolicyNow() === "superset" ? policyFor(req, id) : undefined) }, callerFacts, rights);
   // The start of a link to a Superset page: Superset's root when this server is reached through Superset's host
   // ("" or "/superset"), else Superset's address.
   const supersetBase = (req: IncomingMessage) => {
@@ -678,9 +887,17 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
     rightsOn,
     // What the person may use of the pack, decided by policy from what Superset says about them, on the dashboard they are on.
     scope: async (req, board) => {
+      const slot = await slotOf(board);
+      if (!slot) return null;
+      // Superset's access was read for the pack the request is about: a board of another pack is not decided with it.
+      if (several) {
+        const id = identityOf(req, idKey);
+        const signed = id ? signedBoard(id) : null;
+        if (!signed || (await packOf(signed)) !== slot.name) return null;
+      }
       const caller = await auth.identify(req);
-      const d = caller && decide(settle(caller), live().pack, { host: packCtx, board });
-      return d ? { ctx: d.ctx, capabilities: connector.capabilities } : null;
+      const d = caller && decide(settle(caller), slot.live().pack, { name: slot.name, rules: slot.spec.access, host: slot.ctx, board });
+      return d ? { ctx: d.ctx, capabilities: slot.connector.capabilities } : null;
     },
     bind: bindId,
     shownBoard: async (board, ctx) => {
@@ -793,7 +1010,7 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
       }
       // Through the same rules as any write: an admin deletes a tab made through the chat, never a protected one.
       const guarded = guardedStore(store, (b, before, after) => tabs.check({ ...tabActor(who, b), admin: true, edits: true }, b, before, after));
-      const r = await guarded.patch({ id: board, ops: [{ op: "remove_tab", id: tab }], catalogue: catalogueFrom(live().pack), source: "admin" });
+      const r = await guarded.patch({ id: board, ops: [{ op: "remove_tab", id: tab }], catalogue: catalogueFrom(((await slotOf(board)) ?? packList[0]!).live().pack), source: "admin" });
       audited(`DELETE ${url.pathname}`, r.ok ? "ok" : "refused", r.ok ? "" : r.error);
       return void json(res, r.ok ? 200 : 403, r.ok ? { ok: true, version: r.board.version } : { error: r.error }, NO_STORE), true;
     }
@@ -815,7 +1032,8 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
   startRuntime({
     // The address that answered while starting: taken over, so it never goes dark.
     starting,
-    hosts: [{ name: packName, pack: first.pack, packYaml: first.packYaml, connector, store, ctx: packCtx, boards: [] }],
+    // One host per pack. With several, each sees only its own dashboards' boards (packView), and its access rules apply.
+    hosts: packList.map((slot) => ({ name: slot.name, pack: slot.live().pack, packYaml: slot.live().packYaml, connector: slot.connector, store: several ? packView(store, slot.name) : store, ctx: slot.ctx, boards: [], ...(slot.spec.access ? { access: slot.spec.access } : {}) })),
     app: {
       // Signed in by Superset; its role names read by the deployment's role rules (supersetRights), which auth carries.
       auth,
@@ -845,7 +1063,7 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
         const id = identityOf(req, idKey);
         return id ? (id.r ?? []) : undefined;
       },
-      telemetryDataset: (entity) => live().binding.datasets.get(entity)?.table,
+      telemetryDataset: (entity) => allDatasets().datasets.get(entity)?.table,
       definitions: review.turn,
       // The most queries one chat turn may send (query safety).
       queriesPerTurn: safety.perTurn,
@@ -867,7 +1085,7 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
       // budget read now, the question limits the chat counts with.
       const usage = rt.ledger ? () => usageReport(rt.ledger!, rt.budget, admin.limitCounts) : undefined;
       // Changing the pack while it runs (<prefix>/settings/pack…): admins, decided by policy (packEditRights).
-      const packRoutes = packs.routes("/_superset", { access: () => adminAccess.state(), seen: (who) => adminAccess.seen(who), audit: auditLog?.audit, adminName });
+      const packRoutes = packRoutesFor("/_superset", { access: () => adminAccess.state(), seen: (who) => adminAccess.seen(who), audit: auditLog?.audit, adminName });
       // Superset's settings page, as the admin pages link to it.
       const supersetPage = (req: IncomingMessage) => `${paths(req).root}/ai-assistant/`;
       // The panel's page on each surface: the rest of the settings (split), everything (separate), or Superset's page
@@ -897,7 +1115,7 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
         },
         // supersetRoot: where Superset runs on its host ("" or "/superset"), for the overlay's links to Superset's pages.
         // admin: how admins sign in, and where the admin pages are, for Superset's settings page (no names, no secrets).
-        info: (url, req) => ({ pack: packName, examples: examplesFor(examples(), url.searchParams.get("lang")), examplesByLang: examples(), panel: panelNow(), supersetRoot: paths(req).root, admin: { access: adminAccess.state().modes.join(","), surface: surfaceNow().surface, page: surfaceNow().hostPage, panel: surfaceNow().panel === "none" ? null : `${paths(req).base}${passwordOnly ? "/_admin/" : "/_superset/admin/"}`, signIn: adminAccess.has("password") ? `${paths(req).base}/_admin/` : null } }),
+        info: (url, req) => ({ pack: packName, ...(several ? { packs: packList.map((s) => s.name) } : {}), examples: examplesFor(examples(), url.searchParams.get("lang")), examplesByLang: examples(), panel: panelNow(), supersetRoot: paths(req).root, admin: { access: adminAccess.state().modes.join(","), surface: surfaceNow().surface, page: surfaceNow().hostPage, panel: surfaceNow().panel === "none" ? null : `${paths(req).base}${passwordOnly ? "/_admin/" : "/_superset/admin/"}`, signIn: adminAccess.has("password") ? `${paths(req).base}/_admin/` : null } }),
         details: () => ({
           pack: packName,
           datasets: live().datasets.map((d) => ({ id: d.id, table: d.table_name, schema: d.schema ?? null, entity: live().binding.entityOf.get(d.id) ?? null })),
@@ -908,7 +1126,9 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
           // Changes admins made to the pack while the server ran (<prefix>/settings/pack): the version in force, 0 for none.
           packLayer: { version: live().version, fields: Object.keys(live().layer), ...(live().notApplied ? { notApplied: live().notApplied } : {}) },
           // The pack's own row scope, which every answer carries.
-          scope: scope.clauses,
+          scope: packList[0]!.scope.clauses,
+          // With several packs: each pack, its dashboards, datasets, row scope, access rules and changes made while running.
+          ...(several ? { packs: packList.map(packDetails) } : {}),
           superset: { url: supersetUrl, username: account.username, account: account.source },
           editPolicy: bNow().editPolicy,
           hostPolicy: hostPolicyNow(),
@@ -934,7 +1154,7 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
           // What can change while the server runs and what stays in the deploy config (@lenspack/policy runtime-config.ts).
           runtime: RUNTIME_CONFIG,
           // Limits on the queries sent to Superset (PUT /_superset/settings/query-safety).
-          querySafety: { ...safety.view(!!idKey()), packRisks: [...risksNow(), ...exampleRisks] },
+          querySafety: { ...safety.view(!!idKey()), packRisks: [...risksNow(), ...exampleRisksNow()] },
         }),
         access: adminAccess,
         users: userAccess,
@@ -944,9 +1164,9 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
       // The password sign-in's admin pages: the same panel and settings routes under /_admin, for the password admin.
       // Password admins always get every section there, whatever the surface: they have no Superset page to use.
       const passwordPanel = passwordAdmin ? review.routes(rt, { prefix: "/_admin", base: "/_admin", adminName: "assistant admin", seen: adminAccess.seen, shell: (req) => ({ signOut: passwordAdmin.signOutPath(req), access: "password", surface: "separate", sections: "all", superset: true, supersetPage: supersetPage(req) }) }) : null;
-      const passwordPack = passwordAdmin ? packs.routes("/_admin", { access: () => adminAccess.state(), seen: (who) => adminAccess.seen(who), audit: auditLog?.audit, adminName: "assistant admin" }) : null;
+      const passwordPack = passwordAdmin ? packRoutesFor("/_admin", { access: () => adminAccess.state(), seen: (who) => adminAccess.seen(who), audit: auditLog?.audit, adminName: "assistant admin" }) : null;
       const passwordSettings = passwordAdmin
-        ? adminRoutes({ prefix: "/_admin", settings: admin, providers, budget, audit: auditLog, log, adminName: "assistant admin", writable: () => true, access: adminAccess, users: userAccess, details: () => ({ querySafety: { ...safety.view(true), packRisks: [...risksNow(), ...exampleRisks] } }), revisionExtras: packRevision, usage })
+        ? adminRoutes({ prefix: "/_admin", settings: admin, providers, budget, audit: auditLog, log, adminName: "assistant admin", writable: () => true, access: adminAccess, users: userAccess, details: () => ({ querySafety: { ...safety.view(true), packRisks: [...risksNow(), ...exampleRisksNow()] } }), revisionExtras: packRevision, usage })
         : null;
       /**
        * PUT <prefix>/settings/query-safety: an admin changes the query limits on a running server. Tighter than the
@@ -974,8 +1194,11 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
           } catch {
             return json(res, 400, { error: "send the options as JSON" }, NO_STORE), true;
           }
-          const l = live();
-          const report = await dryRun({ client, pack: l.pack, binding: l.binding, connector, safety: safety.current(), datasets: l.datasets, cap });
+          const which = url.searchParams.get("pack");
+          const slot = which ? slotsByName.get(which) : packList[0]!;
+          if (!slot) return json(res, 404, { error: `no pack ${which}` }, NO_STORE), true;
+          const l = slot.live();
+          const report = await dryRun({ client, pack: l.pack, binding: l.binding, connector: slot.connector, safety: safety.current(), datasets: l.datasets, cap });
           audit("ok", `${report.shapes} shapes, ${report.compiled} compiled, ${report.findings.filter((f) => f.level === "danger").length} dangerous, ${report.refused.length} refused`);
           return json(res, 200, { ...report, text: dryRunText(report) }, NO_STORE), true;
         }
@@ -1113,7 +1336,12 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
           return json(res, 200, shown.map((d) => ({ id: d.id, title: d.dashboard_title, changed: d.changed_on_delta_humanized })), NO_STORE);
         }
         const embed = /^\/superset\/(\d+)\/?$/.exec(url.pathname);
-        if (embed) return send(res, 200, page("embed.html", { ...pageVars(req), dashboard: Number(embed[1]) }), TYPES[".html"]!);
+        if (embed) {
+          // With several packs, the dashboard picks the pack the page's chat asks.
+          const slot = await slotOf(dashboardBoard(Number(embed[1])));
+          if (!slot) return json(res, 403, { error: OUT_OF_SCOPE_MESSAGE, code: "out-of-scope" }, NO_STORE);
+          return send(res, 200, page("embed.html", { ...pageVars(req, slot), dashboard: Number(embed[1]) }), TYPES[".html"]!);
+        }
         if (url.pathname === "/") return send(res, 200, page("index.html", pageVars(req)), TYPES[".html"]!);
         return json(res, 404, { error: "not found" }, NO_STORE);
       };
@@ -1149,15 +1377,21 @@ export async function querySafetyCheck(path: string, o: { cap?: number; url?: st
     log,
   });
   const client = supersetClient({ url: supersetUrl, username: account.username, password: account.password });
-  const datasets = await fetchDatasets(client, config.datasets, { log });
   const superset = await supersetVersion(client);
-  // The pack as the server would run it: the deploy config's overlay with the changes admins saved over it.
-  const saved = packLayerStore(stateDir, { log }).current();
-  const overlay = saved.version ? applyPackLayer(config.overlay ?? {}, saved.layer as PackLayer) : (config.overlay ?? {});
-  const built = buildPack(datasets, overlay, { scope: config.scope, capabilities: SUPERSET_CAPABILITIES, mapStyle: defaultMapStyle(superset.major) });
   const settings = settingsStore(stateDir);
-  const safety = supersetQuerySafety({ config: config.querySafety, env, binding: () => built.binding, settings: { get: settings.get, set: () => {} }, log });
-  const connector = guardedConnector(supersetConnector(client, built.binding), safety.guard);
-  const report = await dryRun({ client, pack: built.pack, binding: built.binding, connector, safety: safety.current(), datasets, cap: o.cap });
-  return { report, text: dryRunText(report), dangerous: report.findings.some((f) => f.level === "danger") };
+  // Each pack as the server would run it: the deploy config's overlay with the changes admins saved over it.
+  const { specs, several } = packSpecsFrom(config as unknown as Record<string, unknown>, null, config.dashboards ?? [], env);
+  const reports: { name: string; report: Awaited<ReturnType<typeof dryRun>> }[] = [];
+  for (const spec of specs) {
+    const datasets = await fetchDatasets(client, spec.datasets, { log });
+    const saved = (several ? packLayerStore(stateDir, { log, file: `pack-layer.${spec.name}.json` }) : packLayerStore(stateDir, { log })).current();
+    const overlay = saved.version ? applyPackLayer(spec.overlay, saved.layer as PackLayer) : spec.overlay;
+    const built = buildPack(datasets, overlay, { scope: several ? spec.scope : config.scope, capabilities: SUPERSET_CAPABILITIES, mapStyle: defaultMapStyle(superset.major) });
+    const safety = supersetQuerySafety({ config: config.querySafety, env, binding: () => built.binding, settings: { get: settings.get, set: () => {} }, log });
+    const connector = guardedConnector(supersetConnector(client, built.binding), safety.guard);
+    reports.push({ name: built.pack.pack, report: await dryRun({ client, pack: built.pack, binding: built.binding, connector, safety: safety.current(), datasets, cap: o.cap }) });
+  }
+  const report = reports[0]!.report;
+  const text = several ? reports.map((r) => `pack ${r.name}\n${dryRunText(r.report)}`).join("\n\n") : dryRunText(report);
+  return { report: several ? reports : report, text, dangerous: reports.some((r) => r.report.findings.some((f) => f.level === "danger")) };
 }

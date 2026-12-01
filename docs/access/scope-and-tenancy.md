@@ -69,6 +69,8 @@ scope:
 - It narrows what Lenspack answers. Superset draws its own charts, including any chart the chat adds to a dashboard:
   give the dashboard a filter on the same column, or a row-level security rule, to pin those too.
 - The settings API (`GET /_superset/settings`) shows it as `scope`.
+- With [several packs](../hosts/superset/packs.md), each pack has its own `scope:`, and the top-level one can't be
+  set. A pack without one carries none; Superset's row-level security still applies to it.
 
 ## Failing closed
 

@@ -11,6 +11,14 @@ brought it.
 
 ### 1 December 2026
 
+- **Several packs in Superset.** `superset.yaml` can list `packs:`, one per subject, each with its datasets, dashboards,
+  words (`overlay`), optional row `scope` and optional `access` rules (Superset roles and users, in the same format as
+  the standalone server). A dashboard belongs to at most one pack and picks the pack its questions go to; a request
+  without a dashboard sees only the packs the person may use. Packs alike in all but their data can share their words
+  through `templates:` and `extends:`. Superset's own rights apply under every pack. Usage and audit records name the
+  pack. A `superset.yaml` without `packs:` runs as before, as one pack, and the Superset plugin is unchanged: upgrade
+  the server only. See [Several packs](docs/hosts/superset/packs.md).
+
 - **Pack access rules can match a user, a role or an identity attribute.** A rule in `packs[].access` now says who it is
   for with `match:` (`user`, `role`, `attribute`), and its row filters can take values from the caller's identity:
   `"{attribute:district}"`, `"{user}"`. The sign-ins carry attributes: `attributeClaims` (OpenID Connect),
