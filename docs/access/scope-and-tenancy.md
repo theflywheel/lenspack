@@ -19,6 +19,8 @@ entities:
 - `match: subtree` treats the tenant as a node of a dotted path: tenant `a.b` reads `a.b` and everything under it.
 - The tenant comes from the host (a sign-in claim, a token's `tenant`, a proxy's tenant header), never from the model
   or the request.
+- Pack access rules read the tenant as the attribute `tenant`: `match: { attribute: { tenant: region-a } }` is for the
+  callers of one tenant.
 - A tenant narrows the pack's tenancy; it can never open a pack the config pins to another tenant. Such a pack is not
   listed, and opening it answers 403.
 
@@ -35,7 +37,10 @@ It comes from three places, applied together:
 
 1. **the pack's own context**, for a deployment that pins a pack to some rows;
 2. **the caller**: a sign-in's claims, a token's `scope`, or the host (Superset's row-level security);
-3. **the caller's pack access rule** (`scope:` in [Pack access rules](pack-rules.md)).
+3. **the caller's pack access rule** (`scope:` in [Pack access rules](pack-rules.md)). Its values may come from the
+   caller's identity: `{attribute:<name>}` reads an [identity attribute](sign-in.md#identity-attributes) the sign-in
+   gives, `{user}` the user name. A rule whose attribute the caller doesn't have does not match, so nothing is answered
+   without the filter.
 
 A clause may name an entity (`{ entity: customers, dimension: country, … }`); it then narrows only the queries that read
 that entity, as a table's row-level security does. A host may also keep whole entities from a caller: their measures

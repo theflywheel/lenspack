@@ -24,6 +24,21 @@ read those roles (see [Rights](rights.md)). By default it also brings each user'
 access, row-level security and the dashboards they may open. See [Who is asking](../hosts/superset/identity.md) and
 [Access inside Superset](superset.md).
 
+### Identity attributes
+
+Beside the user and their roles, a sign-in can say more about the caller: an assigned region, a district, a team. These
+are **identity attributes**, each with a name and one value or a list of values. [Pack access
+rules](pack-rules.md#matching-on-an-identity-attribute) can match on them and take row filter values from them.
+
+| kind | attributes from |
+|---|---|
+| `oidc` | `attributeClaims`: attribute name to claim (a dotted path). Text and numbers become text; a list of them a list |
+| `proxy` | `attributeHeaders`: attribute name to header. A comma-separated value is a list |
+| `tokens` | `attributes:` per token |
+
+The caller's tenant (`tenantClaim`, `tenantHeader`, a token's `tenant`) is also the attribute `tenant`. An attribute the
+sign-in doesn't carry, or carries empty, is absent: a rule that needs it doesn't match.
+
 ### `password`
 
 For a deployment with no identity provider. There is one user, `admin`, with every right (editor, maintainer, usage,
@@ -81,6 +96,8 @@ auth:
   sessionHours: 8                                  # default 8; roles are read again at the next sign-in
   userClaim: preferred_username                    # default; must be a name users cannot change (else use sub)
   rolesClaims: [groups, realm_access.roles]        # dotted paths; default [groups]
+  tenantClaim: org                                 # optional: the caller's tenant
+  attributeClaims: { region: assigned_region }     # optional: identity attributes for pack rules, by name
   editors: ["*"]
   maintainers: ["role:lens-maintainers"]
   usage: ["role:lens-maintainers", "finance"]
@@ -100,7 +117,7 @@ Lenspack answers three paths itself:
   `post_logout_redirect_uri` (`<baseUrl>/`) and the ID token as `id_token_hint` when it fits in a cookie.
 
 The session is a signed cookie (`HttpOnly`, `SameSite=Lax`, `Secure` on https, the same code as `password`'s) holding
-the user, roles and tenant; nothing is kept on the server. A change request (anything but GET) carrying an `Origin`
+the user, roles, tenant and attributes; nothing is kept on the server. A change request (anything but GET) carrying an `Origin`
 other than `baseUrl`'s is refused. Removing someone at the provider takes effect at their next sign-in, at most
 `sessionHours` later.
 
@@ -118,6 +135,7 @@ auth:
   userHeader: x-forwarded-user            # default
   rolesHeader: x-forwarded-groups         # optional, comma-separated (oauth2-proxy can inject a groups claim)
   tenantHeader: x-tenant                  # optional
+  attributeHeaders: { region: x-region }  # optional: identity attributes for pack rules; comma-separated is a list
   signOutUrl: /oauth2/sign_out            # where the app's sign-out link goes
   maintainers: ["role:lens-maintainers"]
 ```
@@ -139,8 +157,8 @@ auth:
 ```
 
 Each entry takes `user`, `token`, `edit` and `maintain` (both false by default), `tenant`, `scope` (row filters every
-query carries), `packs` (the packs it may open; absent, all), `roles` and `usage`. A request sends
-`Authorization: Bearer <token>`.
+query carries), `packs` (the packs it may open; absent, all), `roles`, `attributes` (identity attributes for pack rules, like
+`{ region: region-a }`) and `usage`. A request sends `Authorization: Bearer <token>`.
 
 ### `none`
 

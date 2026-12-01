@@ -40,6 +40,10 @@ export interface AuthAdapter {
 }
 
 const scopeSchema = z.array(filterClauseSchema).optional();
+/** Identity attributes by name: one text or a list (pack access rules match on them; docs/access/pack-rules.md). */
+const attributesSchema = z.record(z.string().min(1), z.union([z.string(), z.array(z.string())])).optional();
+/** Where a sign-in reads each identity attribute from, by attribute name: a claim (dotted path) or a header. */
+const attributeSources = z.record(z.string().regex(/^[A-Za-z0-9_.-]+$/), z.string().min(1)).optional();
 
 // Who gets which right, for the sign-ins that name users rather than list
 // them: a user name, "role:<name>" for anyone with that role or group, or "*".
@@ -95,6 +99,8 @@ export const authSchema = z.discriminatedUnion("kind", [
           scope: scopeSchema,
           packs: z.array(z.string()).optional(),
           roles: z.array(z.string()).optional(),
+          /** What pack access rules may match on and fill row filters from ("{attribute:region}"), by name. */
+          attributes: attributesSchema,
           usage: z.boolean().optional(),
         }),
       )
@@ -112,6 +118,8 @@ export const authSchema = z.discriminatedUnion("kind", [
     tenantHeader: z.string().optional(),
     /** The proxy's roles or groups header, comma-separated (oauth2-proxy: x-forwarded-groups). */
     rolesHeader: z.string().optional(),
+    /** Identity attributes from headers, by attribute name ({ region: x-forwarded-region }); a comma-separated header is a list. */
+    attributeHeaders: attributeSources,
     ...roleRules,
     /** Where the UI's sign-out link goes: the proxy's sign-out, which may pass on to the identity provider's. */
     signOutUrl: z.string().optional(),
@@ -134,6 +142,8 @@ export const authSchema = z.discriminatedUnion("kind", [
     /** Claims (dotted paths) that hold roles or groups: "groups", "realm_access.roles", "resource_access.<client>.roles". */
     rolesClaims: z.array(z.string()).default(["groups"]),
     tenantClaim: z.string().optional(),
+    /** Identity attributes from claims (dotted paths), by attribute name ({ region: assigned_region }). */
+    attributeClaims: attributeSources,
     ...roleRules,
   }),
 ]);
@@ -210,6 +220,7 @@ export function authFrom(auth: AuthConfig, opts: { dir?: string; env?: NodeJS.Pr
               ...(found.tenant ? { tenant: found.tenant } : {}),
               ...(found.scope ? { scope: found.scope } : {}),
               ...(found.packs ? { packs: found.packs } : {}),
+              ...(found.attributes && Object.keys(found.attributes).length ? { attributes: found.attributes } : {}),
             };
           },
         },
@@ -228,8 +239,14 @@ export function authFrom(auth: AuthConfig, opts: { dir?: string; env?: NodeJS.Pr
             const user = header(req, auth.userHeader);
             if (!user) return null;
             const tenant = auth.tenantHeader ? header(req, auth.tenantHeader) : undefined;
-            const roles = auth.rolesHeader ? (header(req, auth.rolesHeader) ?? "").split(",").map((r) => r.trim()).filter(Boolean) : [];
-            return { user, roles, ...(tenant ? { tenant } : {}) };
+            const split = (v: string | undefined) => (v ?? "").split(",").map((r) => r.trim()).filter(Boolean);
+            const roles = auth.rolesHeader ? split(header(req, auth.rolesHeader)) : [];
+            const attributes: Record<string, string | string[]> = {};
+            for (const [k, h] of Object.entries(auth.attributeHeaders ?? {})) {
+              const v = split(header(req, h));
+              if (v.length) attributes[k] = v.length === 1 ? v[0]! : v;
+            }
+            return { user, roles, ...(tenant ? { tenant } : {}), ...(Object.keys(attributes).length ? { attributes } : {}) };
           },
         },
       };
