@@ -70,13 +70,13 @@ export function catalogueText(pack: Pack, catalogue: Catalogue) {
   ].join("\n");
 }
 
-// An example as the board summary words a query, with the filters and a
-// rows query's order and limit, which that summary leaves out.
+// An example as the board summary words a query, with a rows query's order and limit, which that summary leaves
+// out, and its filters written as the pack writes them (the summary's own filter words left off).
 const exampleLine = ({ question, query: q, note }: Pack["examples"][number]) => {
   const order = q.kind === "rows" ? `${q.orderBy ? ` order by ${q.orderBy.key} ${q.orderBy.dir}` : ""}${q.limit !== 50 ? ` top ${q.limit}` : ""}` : "";
   const filters = (q.filters ?? []).map((f) => ` where ${f.dimension} ${f.op} ${JSON.stringify(f.value)}`).join("");
   // describeQuery already names a rows query as rows.
-  return `- "${question}" → ${q.kind === "rows" ? "" : `${q.kind} `}${describeQuery(q)}${order}${filters}${note ? ` (${note})` : ""}`;
+  return `- "${question}" → ${q.kind === "rows" ? "" : `${q.kind} `}${describeQuery({ ...q, filters: undefined })}${order}${filters}${note ? ` (${note})` : ""}`;
 };
 
 /** Which language the chat replies in and names things in. */

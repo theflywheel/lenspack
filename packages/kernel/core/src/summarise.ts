@@ -1,5 +1,5 @@
 import { describeCompute } from "./compute";
-import { type BoardConfig, type Query, type TimeRange, WIDTHS } from "./schema";
+import { type BoardConfig, type FilterClause, type Query, type TimeRange, WIDTHS } from "./schema";
 import { tabPath, widgetTab } from "./tabs";
 
 // A compact picture of the board rather than its JSON. The model works from
@@ -66,19 +66,30 @@ function excerpt(text: string, max: number) {
 }
 
 export function describeQuery(query: Query) {
-  const time = query.time ? ` ${describeTime(query.time)}` : "";
+  // The widget's own filters, then its window: a board read back without them reads as a different chart.
+  const tail = `${describeFilters(query.filters)}${query.time ? ` ${describeTime(query.time)}` : ""}`;
   switch (query.kind) {
     case "breakdown":
-      return `${withMore(query)}${describeCompute(query)} by ${query.dimension}${query.by ? ` and ${query.by}` : ""}${query.sortBy === "group" ? ` in ${query.dimension} order` : ""}${query.sort === "asc" ? " (lowest first)" : ""}${query.limit !== 12 ? ` top ${query.limit}` : ""}${query.compare ? " vs previous" : ""}${query.share ? " with share" : ""}${query.other ? " + other" : ""}${time}`;
+      return `${withMore(query)}${describeCompute(query)} by ${query.dimension}${query.by ? ` and ${query.by}` : ""}${query.sortBy === "group" ? ` in ${query.dimension} order` : ""}${query.sort === "asc" ? " (lowest first)" : ""}${query.limit !== 12 ? ` top ${query.limit}` : ""}${query.compare ? " vs previous" : ""}${query.share ? " with share" : ""}${query.other ? " + other" : ""}${tail}`;
     case "series":
-      return `${withMore(query)} per ${query.grain}${query.by ? ` by ${query.by}` : ""}${describeCompute(query)}${time}`;
+      return `${withMore(query)} per ${query.grain}${query.by ? ` by ${query.by}` : ""}${describeCompute(query)}${tail}`;
     case "value":
-      return `${withMore(query)}${describeCompute(query)}${query.compare ? " vs previous" : ""}${time}`;
+      return `${withMore(query)}${describeCompute(query)}${query.compare ? " vs previous" : ""}${tail}`;
     case "rows":
-      return `${query.entity} rows [${query.columns.join(", ")}]${time}`;
+      return `${query.entity} rows [${query.columns.join(", ")}]${tail}`;
     case "points":
-      return `${query.entity} points${query.color ? ` coloured by ${query.color}` : ""}${query.size ? ` sized by ${query.size}` : ""}${query.label ? ` named by ${query.label}` : ""}${query.limit !== 5000 ? ` top ${query.limit}` : ""}${time}`;
+      return `${query.entity} points${query.color ? ` coloured by ${query.color}` : ""}${query.size ? ` sized by ${query.size}` : ""}${query.label ? ` named by ${query.label}` : ""}${query.limit !== 5000 ? ` top ${query.limit}` : ""}${tail}`;
   }
+}
+
+// In the grammar of the filters argument, so the model can write back what it reads.
+const FILTER_WORDS: Record<FilterClause["op"], string> = { eq: "=", neq: "!=", gte: ">=", lte: "<=", in: "in", not_in: "not in", contains: "contains", between: "between", subtree: "under", segment: "with segment" };
+
+/** " where vaccinated = Yes; region in east, west", or nothing for a query with no filters. */
+function describeFilters(filters: FilterClause[] | undefined) {
+  if (!filters?.length) return "";
+  const value = (f: FilterClause) => (Array.isArray(f.value) ? f.value.join(f.op === "between" ? " and " : ", ") : String(f.value));
+  return ` where ${filters.map((f) => `${f.dimension} ${FILTER_WORDS[f.op]} ${value(f)}`).join("; ")}`;
 }
 
 function describeTime(t: TimeRange) {

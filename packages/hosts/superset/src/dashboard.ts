@@ -209,7 +209,9 @@ export function dashboardToBoard(read: Awaited<ReturnType<typeof readDashboard>>
   }
   const widgetOf = new Map(Object.entries(state.charts).map(([w, c]) => [c, w]));
   const filters = filtersFromNative(metadata(dash.json_metadata), binding, placedCharts(position, charts.map((c) => c.id)), widgetOf);
-  const config = boardConfigSchema.parse({ version: 2, pack: pack.pack, packVersion: pack.version, title: dash.dashboard_title.slice(0, 160) || `Dashboard ${dash.id}`, grid: { cols: 12, rowHeight: 40, fill: true }, layout, widgets, filters, ...(tabbed?.tabs.length ? { tabs: tabbed.tabs } : {}) });
+  // Not packed: Superset draws each chart at its own width and never widens the last one in a row to the edge, so
+  // neither does the board, and a chart added at half width stays half width.
+  const config = boardConfigSchema.parse({ version: 2, pack: pack.pack, packVersion: pack.version, title: dash.dashboard_title.slice(0, 160) || `Dashboard ${dash.id}`, grid: { cols: 12, rowHeight: 40, fill: false }, layout, widgets, filters, ...(tabbed?.tabs.length ? { tabs: tabbed.tabs } : {}) });
   return { config, state, notes };
 }
 
@@ -538,13 +540,13 @@ function gridPosition(old: Position, config: BoardConfig, state: DashboardState,
     let cur: LayoutItem[] = [];
     let used = 0;
     for (const l of row) {
-      if (used + l.w > COLUMNS && cur.length) {
+      if (used + ownWidth(l) > COLUMNS && cur.length) {
         rowsOut.push(cur);
         cur = [];
         used = 0;
       }
       cur.push(l);
-      used += l.w;
+      used += ownWidth(l);
     }
     if (cur.length) rowsOut.push(cur);
   }
@@ -553,9 +555,11 @@ function gridPosition(old: Position, config: BoardConfig, state: DashboardState,
     const rowId = `ROW-lp-${++n}`;
     const r: Component = { ...component(rowId, "ROW", ["ROOT_ID", "GRID_ID"]), meta: { background: "BACKGROUND_TRANSPARENT" } };
     for (const l of row) {
-      // The board's grid is the layout here: the size is the board's, whatever the chart had before.
+      // The board's grid is the layout here: the size is the board's, whatever the chart had before. Its own width,
+      // as on a layout with tabs: Superset does not widen a row's last chart to the edge.
       const was = restored[l.i];
-      const c = widgetComponent(l.i, config, state, old, ["ROOT_ID", "GRID_ID", rowId], l, was ? { ...was, meta: { ...was.meta, width: l.w, height: toSupersetH(l.h) } } : undefined);
+      const size = { w: ownWidth(l), h: l.h };
+      const c = widgetComponent(l.i, config, state, old, ["ROOT_ID", "GRID_ID", rowId], size, was ? { ...was, meta: { ...was.meta, width: size.w, height: toSupersetH(l.h) } } : undefined);
       if (!c) continue;
       // A chart placed twice: each placement its own component.
       if (pos[c.id]) c.id = freshId(pos, c.id);
