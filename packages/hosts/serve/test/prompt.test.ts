@@ -72,7 +72,7 @@ describe("the system prompt's parts", () => {
   it("keeps replies after edits to plain sentences, and allows short lists and bold for an informational answer", async () => {
     const pack = await loadPack(tickets);
     const [stable] = systemParts(pack, catalogueFrom(pack));
-    expect(PROMPT_VERSION).toBe(31);
+    expect(PROMPT_VERSION).toBe(32);
     expect(stable).toContain("no links, HTML or images (a board holds no URLs");
     expect(stable).toContain("After edits, reply in one or two plain sentences with the outcome only.");
     expect(stable).toContain("may use a short bullet list and **bold**");
@@ -151,8 +151,13 @@ describe("languageText", () => {
   });
   it("replies in the user's language on auto and titles in the board's language by default", () => {
     const t = languageText({ reply: "auto" });
-    expect(t).toContain("Reply in the language and script of the user's latest message; never in a language or script they have not used in this chat.");
+    expect(t).toContain("Reply in the language and script of the user's latest message, even when earlier messages or replies in this chat are in another language; never in a language or script they have not used in this chat.");
     expect(t).toContain("titles in English, the board's language");
+  });
+  it("on auto, names the latest message's language when it is known, over the chat so far", () => {
+    const t = languageText({ reply: "auto", latest: "fr" });
+    expect(t).toContain("The user's latest message is in French: write this reply in French, even when earlier messages or replies in this chat are in another language.");
+    expect(languageText({ reply: "hi", latest: "fr" })).not.toContain("latest message is in");
   });
   it("replies in a picked language, and titles follow the reply when the setting says speaker", () => {
     const t = languageText({ reply: "hi", titles: "speaker", board: "fr" });

@@ -4,6 +4,8 @@ import type { BoardConfig } from "@lenspack/core";
 // off on its way to the browser (a phone changing networks, a proxy, a restart) after the turn has already changed
 // the board. With this record the client finds out what happened instead of asking again, and asking again with the
 // same key never repeats the turn: the server answers from the record (docs/features/dashboard-edits.md, "When the reply is cut off").
+// The same record tells the later turns of the conversation what this one queried and changed (earlier.ts): a panel
+// that sends back only the words of each reply leaves out the tool calls behind them.
 
 /** The widgets a turn added, removed or changed, by title as the asker is shown them; other: anything else changed (the title, a filter, the layout). */
 export type WidgetChanges = { added: string[]; removed: string[]; changed: string[]; other: boolean };
@@ -16,6 +18,8 @@ export type TurnResult = {
   changes?: WidgetChanges;
   /** The reply's words, when the turn ran to its end. */
   reply?: string;
+  /** What the turn's data calls asked, in plain words (earlier.ts queriedLines); empty when it read no data. */
+  queries?: string[];
   /** The turn ended without a reply worth showing (it failed part-way, or was turned away). */
   failed?: boolean;
 };
@@ -41,13 +45,14 @@ export function turnKeyOf(v: unknown): string | null {
 }
 
 /**
- * Kept in the process, for `ttlMs` (15 minutes by default) and at most `max` records: long enough for a person to
- * press Retry, short enough that nothing builds up. A restart forgets them, and the client then compares the
- * board's version instead (chat.js).
+ * Kept in the process, for `ttlMs` (12 hours by default) and at most `max` records: long enough for a person to
+ * press Retry, and for a working session's later questions to be told what the earlier ones did; bounded, so nothing
+ * builds up. A restart forgets them: the client then compares the board's version instead (chat.js), and a later
+ * turn is told only that the calls behind earlier replies are not shown (earlier.ts).
  */
 export function memoryTurnLog(o: { ttlMs?: number; max?: number; now?: () => number } = {}): TurnLog {
-  const ttl = o.ttlMs ?? 15 * 60_000;
-  const max = o.max ?? 2000;
+  const ttl = o.ttlMs ?? 12 * 60 * 60_000;
+  const max = o.max ?? 5000;
   const now = o.now ?? Date.now;
   const records = new Map<string, TurnResult & { at: number }>();
   const id = (s: TurnScope) => JSON.stringify([s.user, s.board, s.key]);

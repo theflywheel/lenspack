@@ -1340,8 +1340,8 @@
           continue;
         }
         if (turn && turn.state === "done") {
-          if (typeof turn.to === "number" && turn.to > turn.from) return { kind: "changed", changes: turn.changes, reply: turn.reply, version: turn.to };
-          if (turn.reply && !turn.failed) return { kind: "answered", reply: turn.reply, version: r.version };
+          if (typeof turn.to === "number" && turn.to > turn.from) return { kind: "changed", changes: turn.changes, reply: turn.reply, version: turn.to, key: turnKey };
+          if (turn.reply && !turn.failed) return { kind: "answered", reply: turn.reply, version: r.version, key: turnKey };
           return { kind: "nothing" };
         }
         if (turn) return { kind: "unknown" };
@@ -1360,8 +1360,8 @@
       if (o.kind !== "changed" && o.kind !== "answered" && o.kind !== "moved") return false;
       const words = o.kind === "changed" ? t("recoveredChange", changeWords(o.changes)) : o.kind === "moved" ? t("changedMeanwhile", changeWords(o.changes)) : t("recoveredAnswer");
       if (o.reply) bubble("assistant", o.reply);
-      // The next turn hears what happened, as if the reply had arrived.
-      history.push({ id: `a${Date.now()}`, role: "assistant", parts: [{ type: "text", text: o.reply ? `${o.reply}\n\n${words}` : words }] });
+      // The next turn hears what happened, as if the reply had arrived, and (by its key) what the turn queried and changed.
+      history.push({ id: `a${Date.now()}`, role: "assistant", parts: [{ type: "text", text: o.reply ? `${o.reply}\n\n${words}` : words }], ...(o.key ? { metadata: { turnKey: o.key } } : {}) });
       if (typeof o.version === "number") since = o.version;
       persist();
       note(words, "sync");
@@ -1582,7 +1582,9 @@
         // The reply is the text after the last tool call; when the model wrote nothing
         // after it, fall back to its last narration so the turn is not empty.
         const reply = answer.trim() ? answer : segments[segments.length - 1] || "";
-        const meta = { ...(usage ? { cost: usage } : {}), ...(reused ? { reuse: reused } : {}), ...(turnId ? { turnId } : {}) };
+        // turnKey: the server keeps what this turn queried and changed under it, and tells later turns (the history
+        // sent back holds only the reply's words, not the tool calls behind them).
+        const meta = { ...(usage ? { cost: usage } : {}), ...(reused ? { reuse: reused } : {}), ...(turnId ? { turnId } : {}), turnKey };
         const answered = { id: `a${Date.now()}`, role: "assistant", parts: [{ type: "text", text: reply || t("noAnswer") }], ...(Object.keys(meta).length ? { metadata: meta } : {}) };
         history.push(answered);
         if (turnId && heardNoId.length) tel.event("transcript", { turnId, transcript: heardNoId.join(" "), sent: text });

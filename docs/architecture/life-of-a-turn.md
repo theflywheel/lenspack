@@ -33,7 +33,8 @@ POST /api/<pack>/<board>/chat
    place. A change to a board waits for any change already running on it. See [Busy hours](../features/busy-hours.md).
 6. **The prompt.** The system prompt is built in parts, the stable part first (the pack's catalogue, examples and
    rules, the admins' definitions) and the part that changes most last (the current board, what the person changed
-   by hand since the last turn). A model provider that caches prompts reads the stable part from its cache.
+   by hand since the last turn, and what each earlier reply in the conversation queried and changed, from the turn
+   records in the agent package's `earlier.ts` and `turns.ts`). A model provider that caches prompts reads the stable part from its cache.
 7. **Round 1.** The builder model calls tools, up to a step limit, and stops early after repeated refusals. With a
    reviewer on, every edit goes to a **staged** copy of the board: nothing is saved yet.
 8. **Review.** The reviewer sees the request, the board before and after, and the refusals, and marks each finding

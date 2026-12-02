@@ -86,8 +86,10 @@ A reply can be cut off on its way to the browser after the change was already ma
 drops the connection, a proxy gives up, Lenspack restarts. The chat panel then finds out what happened before it offers
 to ask again:
 
-- Each question goes with a key the panel makes. Lenspack keeps what the turn did under that key for 15 minutes: the
-  board's version before and after, the widgets it added, removed or changed by title, and its reply.
+- Each question goes with a key the panel makes. Lenspack keeps what the turn did under that key for 12 hours: the
+  board's version before and after, the widgets it added, removed or changed by title, what it queried, and its
+  reply. The panel keeps the key with the reply, so later questions in the same chat are told what each earlier reply
+  was based on (see [Answering](answering.md#follow-ups-and-new-chats)).
 - On a cut-off reply the panel asks Lenspack about the key. If the turn changed the dashboard, the panel says so,
   for example "Your change was made: removed “Stock by product”. The connection dropped before the reply finished.",
   shows the reply, and brings the page in step. If the turn answered without a change, the panel shows the answer.

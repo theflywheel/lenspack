@@ -8,7 +8,7 @@ import { DEFAULT_BRAND_NAME } from "./brand";
 // The system prompt the chat and the eval suite share: improving it here
 // improves both, and the evals say whether it did. Bump PROMPT_VERSION when
 // it, or the reviewer's prompts in review.ts, change so eval results can be compared.
-export const PROMPT_VERSION = 31;
+export const PROMPT_VERSION = 32;
 
 /**
  * The prompt's version as anything that keeps answers keys on it (saved answers): PROMPT_VERSION, and the
@@ -87,6 +87,11 @@ export type LanguagePolicy = {
   titles?: "board" | "speaker";
   /** The board's language, for titles: "en" by default. */
   board?: string;
+  /**
+   * Under "auto": the language of the user's latest message, when its words say so clearly (@lenspack/agent
+   * messageLanguage). Named in the prompt, so a French question after English ones gets a French reply.
+   */
+  latest?: string | null;
 };
 
 const LANGUAGE_NAMES: Record<string, string> = { en: "English", fr: "French", hi: "Hindi", es: "Spanish", pt: "Portuguese", ar: "Arabic", sw: "Swahili" };
@@ -107,7 +112,9 @@ export function languageText(p?: LanguagePolicy) {
   const reply =
     p.reply && p.reply !== "auto"
       ? `The user chose ${languageName(p.reply)} for this chat: write every reply in ${languageName(p.reply)}${REPLY_NOTES[p.reply.split("-")[0]!] ?? ""}, even when their message is in another language.`
-      : "Reply in the language and script of the user's latest message; never in a language or script they have not used in this chat.";
+      : p.latest
+        ? `The user's latest message is in ${languageName(p.latest)}: write this reply in ${languageName(p.latest)}${REPLY_NOTES[p.latest.split("-")[0]!] ?? ""}, even when earlier messages or replies in this chat are in another language. Reply in the language and script of the user's latest message each turn; never in a language or script they have not used in this chat.`
+        : "Reply in the language and script of the user's latest message, even when earlier messages or replies in this chat are in another language; never in a language or script they have not used in this chat.";
   const titles =
     (p.titles ?? "board") === "board"
       ? `Write new board and widget titles in ${languageName(p.board ?? "en")}, the board's language, even when replying in another; keep existing titles unless asked to rename them.`
@@ -177,9 +184,10 @@ export function readOnlyText(reason?: string | null, copy = false) {
  * (the catalogue, the examples, the rules), then the current board, which
  * changes with every edit, and the user's own edits since the last turn.
  * Stable first, so a provider's prompt cache keeps the long first part across
- * edits. o.name is the assistant's name (brand.name), how it introduces itself.
+ * edits. o.name is the assistant's name (brand.name), how it introduces itself. o.earlier is what the conversation's
+ * earlier replies were based on (@lenspack/agent earlierRepliesText), in the board part: it changes every turn.
  */
-export const systemParts = (pack: Pack, catalogue: Catalogue, board?: BoardConfig, now = new Date(), changes: BoardChange[] = [], language?: LanguagePolicy, o: { clarify?: boolean; access?: string | null; layout?: string; name?: string; removed?: Removal[]; readOnly?: string | null; copy?: boolean } = {}): [stable: string, board: string] => [
+export const systemParts = (pack: Pack, catalogue: Catalogue, board?: BoardConfig, now = new Date(), changes: BoardChange[] = [], language?: LanguagePolicy, o: { clarify?: boolean; access?: string | null; layout?: string; name?: string; removed?: Removal[]; readOnly?: string | null; copy?: boolean; earlier?: string } = {}): [stable: string, board: string] => [
   `You are ${o.name ?? DEFAULT_BRAND_NAME}, a dashboard assistant. ${o.readOnly ? `You answer questions about a dashboard ("board") over the "${pack.pack}" data pack; you cannot change it for this user.` : `You build and edit a dashboard ("board") over the "${pack.pack}" data pack.`}${identityRule(o.name)}
 Today is ${now.toISOString().slice(0, 10)}. Times are in ${pack.timeZone ?? "UTC"}. A calendar period ("last month", "this week") is time_period; exact dates are time_from and time_to with its offset.
 ${pack.description ? `\nABOUT THIS DATA:\n${pack.description.trim()}\n` : ""}${pack.instructions ? `\nDOMAIN RULES:\n${pack.instructions.trim()}\n` : ""}
@@ -212,5 +220,5 @@ Rules:
 - Never address the user by name.${o.clarify ? `\n${CLARIFY_RULE}` : ""}
 - After edits, reply in one or two plain sentences with the outcome only. Never narrate your reasoning, plans or which tools you are about to call.
 - An informational answer (what the data holds) may use a short bullet list and **bold** for names; keep it brief. Several numbers side by side for a few groups may be one compact markdown table (at most 6 rows and 4 columns, figures formatted as on the board); anything larger belongs on the board as a table widget. Never use markdown headings.`,
-  `${board ? `\n\nCURRENT BOARD:\n${summarise(board)}${o.layout ?? ""}` : ""}${userChangesText(changes)}${removedText(o.removed, pack.timeZone)}${languageText(language)}`,
+  `${board ? `\n\nCURRENT BOARD:\n${summarise(board)}${o.layout ?? ""}` : ""}${userChangesText(changes)}${removedText(o.removed, pack.timeZone)}${o.earlier ?? ""}${languageText(language)}`,
 ];

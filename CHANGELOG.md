@@ -11,6 +11,15 @@ brought it.
 
 ### 2 December 2026
 
+- **The chat no longer takes back its own checked answers.** The Superset panel sends earlier replies back as words
+  only, so the assistant could not see the queries behind them. It sometimes "corrected" answers it had checked, or
+  said a chart it had just added was already there. Now it is told that the calls behind earlier replies were made,
+  and what each earlier reply queried and changed on the board. It changes an earlier figure only when a new query
+  disagrees with it. The reviewer is told the same, and a fix round talks only about the current turn's change. On
+  **Auto**, the reply now follows the language of the latest message, named in the prompt when its words make it clear.
+  Saved answers start afresh once, because the prompt version changed. Nothing to change to upgrade. See
+  [Answering](docs/features/answering.md#follow-ups-and-new-chats).
+
 - **The chat knows which tab each chart is on.** On a dashboard with tabs, the board the chat and the reviewer read
   lists every tab and names each chart's tab (title and id), and adding, changing or removing a chart says which tab
   it is on. Before, a reply could tell someone their new chart was on another tab when it was on theirs. Boards

@@ -45,7 +45,7 @@ import { canonical, guessLanguage, normalise, shortHash, similarity, standalone 
 export { CACHE_DEFAULTS, type CacheSettings, type CacheSettingsStore, PREWARM_DEFAULTS, type PrewarmSettings, type SettingsLike, cacheSettings, cacheSettingsFrom, prewarmFrom } from "./settings";
 export { type Access, type AnswerStore, type BoardInfo, type Entry, type KeptCtx, type Stats, type Tier, accessOf, ctxOf, emptyTiers, fileAnswerStore } from "./store";
 export { numbersIn, retemplate, shapeOf } from "./numbers";
-export { guessLanguage, normalise, similarity, standalone } from "./text";
+export { guessLanguage, messageLanguage, normalise, similarity, standalone } from "./text";
 export { type Call, type Slot, fill, slotInto, slotsOf, timePhrase } from "./slots";
 export { CATCH_UP_MINUTES, dueTimes, localClock } from "./schedule";
 export { PHRASE_PROMPT, REWRITE_PROMPT, ROUTER_PROMPT } from "./router";
