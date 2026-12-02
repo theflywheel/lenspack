@@ -73,6 +73,11 @@ Who may delete which tab:
 A dashboard with no tabs gets no first tab through the chat: that would move everything on it into the tab. Add the
 first tab in Superset.
 
+**Where each chart is.** On a dashboard with tabs, the chat and the reviewer see every tab (an empty new one too) and,
+for each chart, the tab it sits on, by its title (with the tabs around it, "Overview › Trend") and its id. The result
+of adding, changing or removing a chart names its tab, so the reply can say where it went: "the chart is on your tab
+asha: doses".
+
 ## The playground
 
 With the `playground` switch on, anyone who can open a dashboard, viewers too, can ask the chat for a tab of their own
@@ -149,7 +154,9 @@ Admins only, like every settings route.
 
 Every write to a dashboard is checked, whatever starts it:
 
-1. The chat's edit tools ask before an edit is queued, so the reply and the reviewer see a refusal.
+1. The chat's edit tools ask before an edit is queued, so the reply and the reviewer see a refusal. With the reviewer
+   on, the edits of a turn are a draft until the turn ends: each one is checked against the draft as it stands, and
+   the draft is checked again when it is saved.
 2. The board API, a restore of an earlier version, and an applied saved layout go through the same check.
 3. Last, before Superset is sent a layout, Lenspack checks that every protected tab, and the charts on it, are as
    Superset has them now.

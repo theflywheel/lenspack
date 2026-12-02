@@ -45,6 +45,17 @@ export const tabPath = (tabs: readonly TabDef[], id: string): string =>
     .join(" › ");
 
 /**
+ * Where a widget sits, in words for the model and the reviewer: “on tab “Overview › Trend” (id TAB-trend)”, or “on no
+ * tab” for one outside every tab. Empty on a board without tabs, or for a widget not on the board.
+ */
+export function widgetTab(config: Pick<BoardConfig, "tabs" | "layout">, widgetId: string): string {
+  const tabs = config.tabs ?? [];
+  const item = config.layout.find((l) => l.i === widgetId);
+  if (!tabs.length || !item) return "";
+  return item.tab === undefined ? "on no tab" : `on tab “${tabPath(tabs, item.tab)}” (id ${item.tab})`;
+}
+
+/**
  * Asked before every write to a board: the board as it is, and as the write would leave it. Returns why the write is
  * refused, in words for the person, or null to let it through.
  */

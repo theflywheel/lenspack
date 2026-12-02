@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { type BoardConfig, type BoardOp, type BoardStore, CHART_KINDS, applyOps, type PersonalPort, type Filter, type Query, type Widget, describeChanges, layoutChanges, nearest, summarise, verifiedOnly } from "@lenspack/core";
+import { type BoardConfig, type BoardOp, type BoardStore, CHART_KINDS, applyOps, type PersonalPort, type Filter, type Query, type Widget, describeChanges, layoutChanges, nearest, summarise, verifiedOnly, widgetTab } from "@lenspack/core";
 import { type Connector, type Ctx, type SourceCall, type WidgetData, checkOps, explain, nowOf, run, tracedConnector, valuesQuery } from "@lenspack/engine";
 import { shownConfig, showsStatement, visibleCatalogue } from "@lenspack/policy";
 import { AGGS, FORMATS, type Pack, catalogueFrom } from "@lenspack/pack";
@@ -193,6 +193,25 @@ function filterNamed(filters: Filter[], name: string): Filter {
   throw new Error(filters.length ? `No filter called "${name}". The board's filters: ${filters.map((f) => `“${f.label}”`).join(", ")}${near ? `. Did you mean “${near}”?` : ""}` : `The board has no filters`);
 }
 
+/**
+ * On a board in tabs, the tab each widget an edit added, changed or removed sits on (a removed one: where it was), so the
+ * reply can say where the edit put it. One widget: `tab`; several: `tabs`, by widget id. Nothing on a board without tabs.
+ */
+function tabsOfEdit(ops: BoardOp[], before: BoardConfig | undefined, after: BoardConfig): { tab?: string; tabs?: Record<string, string> } {
+  const out: Record<string, string> = {};
+  for (const op of ops) {
+    if (op.op === "add_widget" || op.op === "update_widget") {
+      const where = widgetTab(after, op.id);
+      if (where) out[op.id] = where;
+    } else if (op.op === "remove_widget" && before) {
+      const where = widgetTab(before, op.id);
+      if (where) out[op.id] = `was ${where}`;
+    }
+  }
+  const ids = Object.keys(out);
+  return ids.length === 0 ? {} : ids.length === 1 ? { tab: out[ids[0]!]! } : { tabs: out };
+}
+
 // A board's original: the newest version its board file wrote, else the
 // version it was created (or copied) as. Versions arrive newest first.
 const baselineOf = <V extends { source: string; version: number }>(versions: V[]) =>
@@ -265,6 +284,7 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
         }
       }
       const layoutEdit = ops.some((op) => op.op === "move_widget" || op.op === "resize_widget" || op.op === "remove_widget");
+      // A removed widget's tab is read from the board before the edit.
       const before = layoutEdit ? (await store.get(boardId))?.config : undefined;
       const result = await store.patch({ id: boardId, ops, catalogue, source: "chat", ...(opts.view ? { view: opts.view } : {}) });
       if (!result.ok) {
@@ -275,7 +295,8 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
       told({ outcome: "ok", ops: names, version: result.board.version, ...held });
       // What the edit did besides what was asked (room made, a widget widened), so the model can say so.
       const layout = before ? layoutChanges(before, result.board.config, ops) : [];
-      return { applied: true, version: result.board.version, ...held, ...(layout.length ? { layout: layout.join("; ") } : {}), board: shown(result.board.config) };
+      const tabs = tabsOfEdit(ops, before, result.board.config);
+      return { applied: true, version: result.board.version, ...held, ...(layout.length ? { layout: layout.join("; ") } : {}), ...tabs, board: shown(result.board.config) };
     };
     const next = queue.then(work, work);
     queue = next.catch(() => undefined);

@@ -1,5 +1,6 @@
 import { describeCompute } from "./compute";
 import { type BoardConfig, type Query, type TimeRange, WIDTHS } from "./schema";
+import { tabPath, widgetTab } from "./tabs";
 
 // A compact picture of the board rather than its JSON. The model works from
 // this by default and only asks for detail when it edits — which is what keeps
@@ -25,17 +26,26 @@ export function summarise(config: BoardConfig) {
     // the model should be able to say what it is.
     const what = widget.kind === "text" ? (widget.body.trim() ? ` says “${excerpt(widget.body, 200)}”` : "") : ` ${describeQuery(widget.query)}`;
     const line = rows.get(item.y) ?? [];
-    line.push(`${item.i} (${kind}, ${widthWords(item.w, config.grid.cols)})${what} “${widget.title}”`);
+    // On a board in tabs, each widget says its tab: the model and the reviewer can tell where an edit put it.
+    const tab = widgetTab(config, item.i);
+    line.push(`${item.i} (${kind}, ${widthWords(item.w, config.grid.cols)})${what} “${widget.title}”${tab ? ` ${tab}` : ""}`);
     rows.set(item.y, line);
   }
   const layout = [...rows.entries()].map(([, line], i) => `  row ${i + 1}: ${line.join(" | ")}`).join("\n");
   return [
     `Board: “${config.title}” (pack ${config.pack} v${config.packVersion}${config.grid.density === "compact" ? ", compact" : ""}${config.grid.fill ? ", packed" : ""})`,
+    ...tabLines(config),
     config.layout.length === 0 ? "  (empty)" : layout,
     ...filterLines(config),
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/** On a board in tabs: every tab, an empty one too, by its title with the tabs around it and its id. */
+function tabLines(config: BoardConfig) {
+  const tabs = config.tabs ?? [];
+  return tabs.length ? [`Tabs: ${tabs.map((t) => `“${tabPath(tabs, t.id)}” (id ${t.id})`).join("; ")}`] : [];
 }
 
 /** The board's filters: each with its field, what it covers when not everything, and its default selection; a host filter by its note. */

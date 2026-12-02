@@ -11,6 +11,11 @@ brought it.
 
 ### 2 December 2026
 
+- **The chat knows which tab each chart is on.** On a dashboard with tabs, the board the chat and the reviewer read
+  lists every tab and names each chart's tab (title and id), and adding, changing or removing a chart says which tab
+  it is on. Before, a reply could tell someone their new chart was on another tab when it was on theirs. Boards
+  without tabs read as before. Nothing to change to upgrade. See [Tabs](docs/features/tabs.md#tabs-made-through-the-chat).
+
 - **The chat says when a dashboard's data isn't connected to it.** In Superset, a chart kept as Superset's now carries
   why: its dataset is not one the assistant reads, or the assistant can't rebuild it exactly. Replies name that reason.
   On a dashboard whose charts all read datasets outside the pack (a dashboard about other data, with the assistant on
