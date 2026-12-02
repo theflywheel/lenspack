@@ -1,6 +1,6 @@
 // The chat's tab tools and the tab check before every edit: a refusal is the tool's answer (so the reply and the
 // reviewer see it), nothing is queued past it, and a viewer on the playground changes only tabs of their own.
-import { type BoardConfig, boardConfigSchema, memoryStore } from "@lenspack/core";
+import { type BoardConfig, RefusedWrite, boardConfigSchema, guardedStore, memoryStore, stagedStore, summarise } from "@lenspack/core";
 import { TAB_DEFAULTS, type TabActor, type TabRules, checkTabChange, keepsName, mayAddTab, mayMakeTabs, namedTabs, playgroundTitle } from "@lenspack/policy";
 import { sqlConnector } from "@lenspack/sql";
 import { openDuckdb } from "@lenspack/sql/duckdb";
@@ -132,5 +132,71 @@ describe("tab tools", () => {
   it("with the playground off, a viewer's edits are refused outright, as before", async () => {
     const t = await setup(viewer, { editable: "own" }, { readOnly: "View only." });
     expect(await t.call("add_widget", { id: "n", kind: "text", title: "N", body: "x", query_kind: "value", measure: "things" })).toEqual({ applied: false, error: "View only.", readOnly: true });
+  });
+});
+
+describe("where each widget sits, said to the model and the reviewer", () => {
+  it("the board summary lists every tab, an empty one too, and each widget's tab by title and id", () => {
+    const c = tabbed();
+    c.tabs = [...c.tabs!, { id: "TAB-in", title: "Inner", parent: "TAB-trend" }];
+    c.layout[1]!.tab = "TAB-in";
+    const text = summarise(c);
+    expect(text).toContain("Tabs: “KPIs” (id TAB-kpi); “Trends” (id TAB-trend); “Trends › Inner” (id TAB-in)");
+    expect(text).toContain("“A” on tab “KPIs” (id TAB-kpi)");
+    expect(text).toContain("“B” on tab “Trends › Inner” (id TAB-in)");
+    // A board without tabs reads as before.
+    const flat = boardConfigSchema.parse({ ...tabbed(), tabs: undefined, layout: tabbed().layout.map(({ tab: _t, ...l }) => l) });
+    expect(summarise(flat)).not.toMatch(/Tabs:|on tab|on no tab/);
+  });
+
+  it("add_widget, update_widget and remove_widget name the tab in their result", async () => {
+    const t = await setup(editor, { create: true });
+    await t.call("add_tab", { title: "Stock" });
+    const added = await t.call("add_widget", { id: "n1", kind: "text", title: "N1", body: "x", query_kind: "value", measure: "things", tab: "Stock" });
+    expect(added).toMatchObject({ applied: true, tab: "on tab “Stock” (id TAB-lp-1)" });
+    expect(added.board).toContain("“N1” on tab “Stock” (id TAB-lp-1)");
+    expect(await t.call("update_widget", { id: "n1", title: "N1 again" })).toMatchObject({ applied: true, tab: "on tab “Stock” (id TAB-lp-1)" });
+    expect(await t.call("remove_widget", { id: "b" })).toMatchObject({ applied: true, tab: "was on tab “Trends” (id TAB-trend)" });
+  });
+});
+
+describe("a draft held for the reviewer, on the playground", () => {
+  it("a viewer's widget never lands on a tab that isn't theirs, at any step, and the save is checked again", async () => {
+    const base = memoryStore();
+    await base.create({ id: "b", pack, title: "Tabs", config: tabbed() });
+    const p = port(viewer, { ...TAB_DEFAULTS, playground: true });
+    // As the server runs a reviewed turn: edits held in a staged copy, saved through the store that guards every write.
+    const staged = stagedStore(guardedStore(base, (_id, before, after) => p.check(before, after)), "b");
+    const tools: Record<string, Tool> = Object.fromEntries(
+      boardTools({ pack, connector: sqlConnector(db.executor), store: staged, boardId: "b", ctx: { tenant: "t1" }, tabs: p, readOnly: "You can view this dashboard but not edit it.", held: true, view: { tabs: ["TAB-trend"] } }).map((t) => [t.name, t]),
+    );
+    const call = (name: string, args: Record<string, unknown> = {}) => tools[name]!.execute(tools[name]!.inputSchema.parse(args) as never) as Promise<any>;
+    const widget = { kind: "text", body: "x", query_kind: "value", measure: "things" };
+
+    expect(await call("add_tab", { title: "doses" })).toMatchObject({ applied: true, held: true, tab: { id: "TAB-lp-1", title: "vic: doses" } });
+    // No tab named: the viewer's open tab, which isn't theirs. After a widget on a shared tab: that tab. Both refused before queuing.
+    expect(await call("add_widget", { ...widget, id: "m1", title: "M1" })).toMatchObject({ applied: false, tabRule: true, error: expect.stringContaining("“Trends”") });
+    expect(await call("add_widget", { ...widget, id: "m2", title: "M2", place: "after:b" })).toMatchObject({ applied: false, tabRule: true });
+    expect(await call("add_widget", { ...widget, id: "m3", title: "M3", tab: "vic: doses" })).toMatchObject({ applied: true, held: true, tab: "on tab “vic: doses” (id TAB-lp-1)" });
+    expect(await call("update_widget", { id: "b", title: "Mine" })).toMatchObject({ applied: false, tabRule: true });
+    expect(await call("remove_widget", { id: "a" })).toMatchObject({ applied: false, tabRule: true });
+    expect(await call("move_widget", { id: "m3", place: "after:a", width: "half" })).toMatchObject({ applied: false });
+    const draft = (await staged.get("b"))!.config;
+    expect(Object.fromEntries(draft.layout.map((l) => [l.i, l.tab]))).toEqual({ a: "TAB-kpi", b: "TAB-trend", m3: "TAB-lp-1" });
+    // Nothing saved until the turn ends; then only the viewer's own tab has changed.
+    expect((await base.get("b"))!.config.tabs).toHaveLength(2);
+    await staged.commit({ asOne: true });
+    const saved = (await base.get("b"))!.config;
+    expect(saved.tabs!.map((t) => t.id)).toEqual(["TAB-kpi", "TAB-trend", "TAB-lp-1"]);
+    expect(Object.fromEntries(saved.layout.map((l) => [l.i, l.tab]))).toEqual({ a: "TAB-kpi", b: "TAB-trend", m3: "TAB-lp-1" });
+    expect(saved.widgets.a).toEqual(tabbed().widgets.a);
+    expect(saved.widgets.b).toEqual(tabbed().widgets.b);
+
+    // A held change that skipped the tools' check (a replaced config) is still refused when it is saved.
+    const sneaky = structuredClone(saved);
+    sneaky.layout.find((l) => l.i === "m3")!.tab = "TAB-kpi";
+    await staged.replaceConfig({ id: "b", config: sneaky, source: "chat" as never, summary: "moved" });
+    await expect(staged.commit({ asOne: true })).rejects.toBeInstanceOf(RefusedWrite);
+    expect((await base.get("b"))!.config.layout.find((l) => l.i === "m3")!.tab).toBe("TAB-lp-1");
   });
 });
