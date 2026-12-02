@@ -165,6 +165,17 @@ export function formatCompute(c: Compute | undefined): string {
     .join(", ");
 }
 
+/**
+ * A lone summary step (mean, sum, ...) on a series with no split: a series keeps its time buckets,
+ * so the step is dropped and the series itself is the answer. The words say so, for the model.
+ */
+export function droppedSummary(a: QueryArgs): string | undefined {
+  if (a.query_kind !== "series" || a.split || a.dimension) return undefined;
+  const steps = parseCompute(a.compute, "series", a.grain)?.steps;
+  const step = steps?.length === 1 && steps[0]!.op === "over_time" ? steps[0] : undefined;
+  return step ? `compute "${step.fn}" dropped: a series keeps its time buckets, so each row is one ${a.grain || "day"}'s value` : undefined;
+}
+
 export function assembleQuery(a: QueryArgs, pack: Pack): Query {
   if (Boolean(a.time_from) !== Boolean(a.time_to)) throw new Error("time_from and time_to go together: give both, or use time_last");
   if (a.time_period && (a.time_last || a.time_from)) throw new Error("time_period goes alone: not with time_last or time_from/time_to");
@@ -177,7 +188,7 @@ export function assembleQuery(a: QueryArgs, pack: Pack): Query {
   const more = a.measures.split(",").map((s) => s.trim()).filter((s) => s && s !== a.measure);
   const base = { ...(filters ? { filters } : {}), ...(time ? { time } : {}), ...(more.length && a.query_kind !== "rows" && a.query_kind !== "points" ? { measures: more } : {}) };
   const compute = a.query_kind === "rows" || a.query_kind === "points" ? undefined : parseCompute(a.compute, a.query_kind, a.grain);
-  const computed = compute ? { compute } : {};
+  const computed = compute && !droppedSummary(a) ? { compute } : {};
   switch (a.query_kind) {
     case "breakdown":
       return querySchema.parse({
