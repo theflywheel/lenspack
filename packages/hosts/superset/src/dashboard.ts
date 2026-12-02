@@ -6,7 +6,7 @@ import type { SupersetClient } from "./client";
 import { type PlacedChart, filtersFromNative, nativeFiltersAfter } from "./filters";
 import { plainNote } from "./note";
 import { type Component, type Position, COLUMNS, componentAt, defaultContainer, freshId, hasTabs, insertInRow, insertRow, isComponent, layoutProblems, locate, nestedLayout, openTab, parentMap, reachable, removeComponent, rowWidth, tabDefs, wrapRow, writeTabs } from "./layout";
-import { chartToWidget, queryContextOf, widgetToChart } from "./query";
+import { type LockKind, chartToWidget, queryContextOf, widgetToChart } from "./query";
 
 // A Superset dashboard is the board. Reading one: its charts become widgets
 // (or locked text widgets, for charts lenspack cannot say exactly), its
@@ -27,6 +27,11 @@ export type DashboardState = {
   created: number[];
   /** Widgets standing in for charts lenspack cannot edit. */
   locked: string[];
+  /**
+   * Why each locked widget is locked, as last read: its dataset is not in the pack, or Lenspack can't rebuild it
+   * exactly; with the reason in words. A widget missing here (state saved before this was kept) reads as "inexact".
+   */
+  lockReasons?: Record<string, { kind: LockKind; reason: string }>;
   /** Widget id → markdown component id. */
   markdown: Record<string, string>;
   /**
@@ -120,7 +125,7 @@ export function dashboardToBoard(read: Awaited<ReturnType<typeof readDashboard>>
   const byChart = new Map(Object.entries(prior?.charts ?? {}).map(([w, c]) => [c, w]));
   const byMarkdown = new Map(Object.entries(prior?.markdown ?? {}).map(([w, m]) => [m, w]));
   const byComponent = new Map(Object.entries(prior?.placements ?? {}).map(([w, c]) => [c, w]));
-  const state: DashboardState = { dashboardId: dash.id, charts: {}, created: (prior?.created ?? []).filter((c) => charts.some((x) => x.id === c)), locked: [], markdown: {}, placements: {}, removed: prior?.removed ?? {}, changedOn: dash.changed_on };
+  const state: DashboardState = { dashboardId: dash.id, charts: {}, created: (prior?.created ?? []).filter((c) => charts.some((x) => x.id === c)), locked: [], lockReasons: {}, markdown: {}, placements: {}, removed: prior?.removed ?? {}, changedOn: dash.changed_on };
   const widgets: Record<string, Widget> = {};
   const layout: LayoutItem[] = [];
   const notes: string[] = [];
@@ -155,9 +160,12 @@ export function dashboardToBoard(read: Awaited<ReturnType<typeof readDashboard>>
     const got = chartToWidget({ slice_name: chart.slice_name, viz_type: chart.form_data?.viz_type, params: chart.form_data ?? {}, datasource_id: Number(String(chart.form_data?.datasource ?? "").split("__")[0]) }, pack, binding);
     if (got.widget) widgets[id] = got.widget;
     else {
-      // Kept as Superset has it: visible to the model by title, never rewritten.
-      widgets[id] = { kind: "text", title: chart.slice_name.slice(0, 120) || `Chart ${chart.id}`, body: `Superset chart “${chart.slice_name}” (${chart.form_data?.viz_type}), kept as it is in Superset because ${got.reason}. It can be moved, resized or removed here; edit its contents in Superset.` };
+      // Kept as Superset has it: visible to the model by title and by why, in plain words first (the board summary
+      // shows the start of a note), never rewritten.
+      const kind = got.lock ?? "inexact";
+      widgets[id] = { kind: "text", title: chart.slice_name.slice(0, 120) || `Chart ${chart.id}`, body: lockedBody(kind, got.reason, chart.slice_name, chart.form_data?.viz_type) };
       state.locked.push(id);
+      state.lockReasons![id] = { kind, reason: got.reason };
       notes.push(`${chart.slice_name}: ${got.reason}`);
     }
     state.charts[id] = chart.id;
@@ -203,6 +211,27 @@ export function dashboardToBoard(read: Awaited<ReturnType<typeof readDashboard>>
   const filters = filtersFromNative(metadata(dash.json_metadata), binding, placedCharts(position, charts.map((c) => c.id)), widgetOf);
   const config = boardConfigSchema.parse({ version: 2, pack: pack.pack, packVersion: pack.version, title: dash.dashboard_title.slice(0, 160) || `Dashboard ${dash.id}`, grid: { cols: 12, rowHeight: 40, fill: true }, layout, widgets, filters, ...(tabbed?.tabs.length ? { tabs: tabbed.tabs } : {}) });
   return { config, state, notes };
+}
+
+/**
+ * A locked widget's note, the reason first: a chart whose data isn't connected to the assistant at all reads
+ * differently from one the assistant reads but can't rebuild exactly, so a reply can name the real reason.
+ */
+function lockedBody(kind: LockKind, reason: string, name: string, viz: unknown) {
+  const which = `(Superset chart “${name}”, ${String(viz)}.)`;
+  return kind === "dataset"
+    ? `Its data isn't connected to the assistant: this chart's dataset is not one the assistant reads, so the assistant can't answer from it or change it. It can be moved, resized or removed here; edit it in Superset. ${which}`
+    : `The assistant reads this chart's data but can't rebuild the chart exactly, because ${reason}, so it is kept as it is in Superset. It can be moved, resized or removed here; edit its contents in Superset. ${which}`;
+}
+
+/**
+ * Whether none of the board's data comes from the pack: it has charts, and every one is kept as Superset's because
+ * its dataset is not in the pack (a dashboard built on other data). A board with no charts (a new one, or notes
+ * only) is not: there is nothing on it to be about other data.
+ */
+export function unconnectedBoard(state: Pick<DashboardState, "charts" | "locked" | "lockReasons">): boolean {
+  const charts = Object.keys(state.charts);
+  return charts.length > 0 && charts.every((w) => state.locked.includes(w) && state.lockReasons?.[w]?.kind === "dataset");
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

@@ -694,7 +694,15 @@ function heatmapContext(spec: ChartSpec): Record<string, unknown> {
 
 // ---- back: a saved chart as a widget, when it says exactly what a widget can ----
 
-export type Recognised = { widget: Widget } | { widget: null; reason: string };
+/**
+ * Why a chart is kept as Superset's: "dataset", its dataset is not one the pack reads (its data isn't connected to the
+ * assistant at all); "inexact", the pack reads its dataset but Lenspack can't rebuild the chart exactly (a custom SQL
+ * filter, a metric no measure matches, a chart type it has no form for).
+ */
+export type LockKind = "dataset" | "inexact";
+
+/** A chart read back: its widget, or why it stays Superset's (lock absent: "inexact"). */
+export type Recognised = { widget: Widget } | { widget: null; reason: string; lock?: LockKind };
 
 type SavedChart = { slice_name: string; viz_type: string; params: Record<string, any>; datasource_id?: number };
 
@@ -724,7 +732,7 @@ function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised 
   }
   const datasetId = chart.datasource_id ?? Number(String(p.datasource ?? "").split("__")[0]);
   const entity = binding.entityOf.get(datasetId);
-  if (!entity) return { widget: null, reason: "its dataset is not in the pack" };
+  if (!entity) return { widget: null, reason: "its dataset is not in the pack", lock: "dataset" };
   // A saved metric by name; an ad hoc one made in Superset when it is exactly an overlay measure of this dataset, or
   // a simple aggregate (SUM(nets), COUNT(*), COUNT(DISTINCT household_id)) that a measure of this dataset also is.
   const measureKey = (m: unknown): string | null => {

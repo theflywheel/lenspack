@@ -5,7 +5,7 @@ import type { Pack } from "@lenspack/pack";
 
 import type { Binding } from "./catalogue";
 import { SupersetError, type SupersetClient } from "./client";
-import { type DashboardState, MOVE_REFUSAL, type PlacementHint, dashboardToBoard, pushBoard, readDashboard } from "./dashboard";
+import { type DashboardState, MOVE_REFUSAL, type PlacementHint, dashboardToBoard, pushBoard, readDashboard, unconnectedBoard } from "./dashboard";
 import { type Position, hasTabs, nestedLayout, tabsOf } from "./layout";
 import { diskProblem, writeWhole } from "@lenspack/serve";
 import { StartupConfigError, startupCause, transient } from "./startup";
@@ -114,16 +114,20 @@ export function supersetBoards(opts: SupersetBoardsOptions): SupersetBoards {
     positions.set(id, read.position);
     const { pack, binding } = await pairFor(id);
     const { config, state, notes: n } = dashboardToBoard(read, pack, binding, prior ?? { dashboardId: dashId, charts: {}, created: [], locked: [], markdown: {} });
+    const wasUnconnected = !!prior && unconnectedBoard(prior);
     states[id] = state;
     notes.set(id, n);
     save();
+    // Said once per read that finds it (and again when it changes): none of the dashboard's charts reads the pack's data.
+    const unconnected = unconnectedBoard(state);
+    const other = unconnected ? `; none of its charts reads a dataset of the pack "${pack.pack}", so the assistant says its data isn't connected` : "";
     const current = await inner.get(id);
     if (!current) {
       await inner.create({ id, pack, title: config.title, config });
-      log(`${id}: read dashboard ${dashId} (${Object.keys(config.widgets).length} widgets${n.length ? `, ${n.length} kept as Superset's` : ""})`);
+      log(`${id}: read dashboard ${dashId} (${Object.keys(config.widgets).length} widgets${n.length ? `, ${n.length} kept as Superset's` : ""}${other})`);
     } else if (JSON.stringify({ ...current.config, packVersion: 0 }) !== JSON.stringify({ ...config, packVersion: 0 })) {
       await inner.replaceConfig({ id, config, source: "superset", summary: "changed in Superset" });
-      log(`${id}: dashboard ${dashId} changed in Superset`);
+      log(`${id}: dashboard ${dashId} changed in Superset${unconnected !== wasUnconnected ? other || "; its charts read the pack's data again" : ""}`);
     }
   }
 
@@ -173,6 +177,11 @@ export function supersetBoards(opts: SupersetBoardsOptions): SupersetBoards {
   return {
     notes,
     lockedOf: (id) => [...(states[id]?.locked ?? [])],
+    // Charts on the board, and none reads the pack's data: the turn says so before answering (BoardStore.unconnected).
+    async unconnected(id) {
+      const state = states[id];
+      return bound(id) && !!state && unconnectedBoard(state);
+    },
     createdOf: (id) => [...(states[id]?.created ?? [])],
     async forget(id) {
       await serial(id, async () => {
