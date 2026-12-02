@@ -1,9 +1,10 @@
-import { type Query, memoryStore } from "@lenspack/core";
+import { type Query, memoryStore, stagedStore } from "@lenspack/core";
 import { describeSources, runSql, sqlConnector } from "@lenspack/sql";
 import { openDuckdb } from "@lenspack/sql/duckdb";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { pack, seedFixture } from "../../../sources/sql/test/fixture-pack";
+import { HELD_NOTE } from "../src/held";
 import { stayedNote } from "../src/personal";
 import { memoryProposals } from "../src/proposals";
 import { type Tool, boardTools } from "../src/tools";
@@ -145,11 +146,57 @@ describe("board tools", () => {
     const seen: { held?: boolean; version?: number }[] = [];
     const t = Object.fromEntries(boardTools({ pack, connector: sqlConnector(db.executor), store, boardId: "dr", ctx: { tenant: "t1" }, held: true, onEdit: (e) => seen.push(e) }).map((x) => [x.name, x]));
     const go = (name: string, args: Record<string, unknown>) => t[name]!.execute(t[name]!.inputSchema.parse(args) as never) as Promise<Record<string, unknown>>;
-    expect(await go("rename_board", { title: "Renamed" })).toMatchObject({ applied: true, held: true, version: 2 });
+    expect(await go("rename_board", { title: "Renamed" })).toMatchObject({ applied: true, held: true, heldNote: HELD_NOTE, version: 2 });
     // A refused edit is not a draft of anything.
     expect(await go("add_widget", { id: "w", kind: "kpi", title: "Nope", query_kind: "value", measure: "no_such_measure" })).not.toHaveProperty("held");
     expect(seen).toMatchObject([{ held: true, version: 2 }, {}]);
     expect(seen[1]).not.toHaveProperty("held");
+  });
+
+  it("says in words what held means, so the model treats a held edit as done and keeps it to itself", () => {
+    expect(HELD_NOTE).toMatch(/^held means/);
+    expect(HELD_NOTE).toMatch(/saved .* when the turn ends/);
+    expect(HELD_NOTE).toMatch(/Treat it as done/);
+    expect(HELD_NOTE).toMatch(/Do not mention held/);
+  });
+
+  it("in a turn that holds edits, a restore says what it changed, that it is held, and list_versions marks the drafts", async () => {
+    const inner = memoryStore();
+    await inner.create({ id: "hr", pack, title: "Held restore" });
+    const t0 = Object.fromEntries(boardTools({ pack, connector: sqlConnector(db.executor), store: inner, boardId: "hr", ctx: { tenant: "t1" } }).map((x) => [x.name, x]));
+    await t0.add_widget!.execute(t0.add_widget!.inputSchema.parse({ id: "bars", kind: "chart", chart: "bar", title: "Bars", query_kind: "breakdown", measure: "things", dimension: "colour" }) as never);
+    // v2 has the bar chart; the reviewed turn below removes it and then undoes that twice.
+    const staged = stagedStore(inner, "hr");
+    const t = Object.fromEntries(boardTools({ pack, connector: sqlConnector(db.executor), store: staged, boardId: "hr", ctx: { tenant: "t1" }, held: true }).map((x) => [x.name, x]));
+    const go = (name: string, args: Record<string, unknown> = {}) => t[name]!.execute(t[name]!.inputSchema.parse(args) as never) as Promise<Record<string, unknown>>;
+    expect(await go("remove_widget", { id: "bars" })).toMatchObject({ applied: true, held: true, version: 3 });
+    const back = await go("restore_version", { to: "2" });
+    expect(back).toMatchObject({ applied: true, restored: 2, version: 4, unchanged: false, held: true, heldNote: HELD_NOTE, changed: [expect.stringContaining("Bars")] });
+    // Asked again, the board already matches: nothing is held, and the result says so rather than looking like a second restore.
+    const again = await go("restore_version", { to: "2" });
+    expect(again).toMatchObject({ applied: true, restored: 2, version: 4, unchanged: true, note: expect.stringContaining("already matched version 2") });
+    expect(again).not.toHaveProperty("held");
+    expect(again).not.toHaveProperty("changed");
+    const listed = (await go("list_versions")) as { current: number; draftNote?: string; versions: { version: number; draft?: boolean }[] };
+    expect(listed.current).toBe(4);
+    expect(listed.draftNote).toBeTruthy();
+    expect(listed.versions.map((v) => [v.version, !!v.draft])).toEqual([[4, true], [3, true], [2, false], [1, false]]);
+    // Nothing reached the store underneath before the turn ended.
+    expect((await inner.get("hr"))!.version).toBe(2);
+  });
+
+  it("without a store that holds edits back, a restore and list_versions say nothing of drafts", async () => {
+    const store = memoryStore();
+    await store.create({ id: "nr", pack, title: "Plain restore" });
+    const t = Object.fromEntries(boardTools({ pack, connector: sqlConnector(db.executor), store, boardId: "nr", ctx: { tenant: "t1" } }).map((x) => [x.name, x]));
+    const go = (name: string, args: Record<string, unknown> = {}) => t[name]!.execute(t[name]!.inputSchema.parse(args) as never) as Promise<Record<string, unknown>>;
+    await go("rename_board", { title: "Renamed" });
+    const back = await go("restore_version", { to: "1" });
+    expect(back).toMatchObject({ applied: true, restored: 1, version: 3 });
+    expect(back).not.toHaveProperty("held");
+    expect(back).not.toHaveProperty("heldNote");
+    const listed = await go("list_versions");
+    expect(listed).not.toHaveProperty("draftNote");
   });
 
   it("patches a widget: only the fields given change", async () => {

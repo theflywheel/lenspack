@@ -1,5 +1,6 @@
 export { QUERY, type QueryArgs, assembleQuery } from "./args";
 export * from "./tools";
+export * from "./held";
 export * from "./proposals";
 export * from "./telemetry";
 export * from "./checklist";

@@ -5,6 +5,7 @@ import { type Connector, type Ctx, fitSavedLayout } from "@lenspack/engine";
 import type { Pack } from "@lenspack/pack";
 
 import { str } from "./args";
+import { heldFields } from "./held";
 import { type Tool, defineTool } from "./tools";
 
 // The chat's tools for the caller's own dashboards and saved layouts: part of the edit mode. Making,
@@ -100,7 +101,7 @@ export function personalTools(o: PersonalToolsOptions): Tool[] {
             applied: true,
             layout: got.layout.name,
             version: saved.version,
-            ...(o.held ? { held: true } : {}),
+            ...heldFields(o.held),
             ...(fit.skipped.length ? { skipped: fit.skipped.map((s) => `“${s.title}”: ${s.why}`) } : {}),
             ...(fit.skippedFilters.length ? { skippedFilters: fit.skippedFilters.map((s) => `“${s.label}”: ${s.why}`) } : {}),
             ...(fit.packChanged ? { note: "The layout was saved against an earlier version of the metrics; charts that no longer fit were left out." } : {}),
