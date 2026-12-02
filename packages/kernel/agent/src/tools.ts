@@ -6,6 +6,7 @@ import { shownConfig, showsStatement, visibleCatalogue } from "@lenspack/policy"
 import { AGGS, FORMATS, type Pack, catalogueFrom } from "@lenspack/pack";
 
 import { CHART, PAGE_SIZE, PATCH_SHAPE, PLACE, QUERY, QUERY_SHAPE, type QueryArgs, WIDGET_KINDS, WIDTH, assembleQuery, bool, droppedSummary, given, num, oneOf, parseClear, patchQuery, str } from "./args";
+import { heldFields } from "./held";
 import { personalTools } from "./personal";
 import { type Proposal, type ProposalStore, memoryProposals } from "./proposals";
 import { type TabPort, tabForNew, tabTools } from "./tabs";
@@ -62,7 +63,9 @@ export type BoardToolsOptions = {
   /**
    * The store holds edits back until the turn ends (a staged store, while a reviewer checks them),
    * so an applied edit is a draft: its result and onEdit say `held`, and its version is the number
-   * it will have if it is saved, not one the board already has.
+   * it will have if it is saved, not one the board already has. The result also carries heldNote,
+   * which says what that means in words the model reads (held.ts), and list_versions marks those
+   * versions as drafts.
    */
   held?: boolean;
   /**
@@ -248,6 +251,8 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
   // the last write would win. Edits queue per tool set instead, and a patch
   // passes a function so it reads the board inside the queue.
   let queue: Promise<unknown> = Promise.resolve();
+  // The versions this tool set's edits made while the turn holds them back: list_versions marks them.
+  const drafts = new Set<number>();
   const told = (e: Parameters<NonNullable<BoardToolsOptions["onEdit"]>>[0]) => {
     try {
       opts.onEdit?.(e);
@@ -265,7 +270,11 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
     }
     const work = async () => {
       const ops = Array.isArray(edit) ? edit : await edit();
-      if (!Array.isArray(ops)) return ops;
+      if (!Array.isArray(ops)) {
+        // An edit that wrote its own change (a restore, a saved layout) says held itself; its version is a draft too.
+        if (ops.applied && ops.held && typeof ops.version === "number") drafts.add(ops.version);
+        return ops;
+      }
       const names = ops.map((o) => o.op);
       // Refuse at edit time what the compiler would refuse at render time.
       const checked = checkOps(ops, pack, { ctx, capabilities: connector.capabilities });
@@ -291,8 +300,9 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
         told({ outcome: "refused", ops: names, error: result.error });
         return { applied: false, error: result.error, ...(result.hint ? { didYouMean: result.hint } : {}) };
       }
-      const held = opts.held ? { held: true as const } : {};
-      told({ outcome: "ok", ops: names, version: result.board.version, ...held });
+      const held = heldFields(opts.held);
+      if (opts.held) drafts.add(result.board.version);
+      told({ outcome: "ok", ops: names, version: result.board.version, ...(opts.held ? { held: true } : {}) });
       // What the edit did besides what was asked (room made, a widget widened), so the model can say so.
       const layout = before ? layoutChanges(before, result.board.config, ops) : [];
       const tabs = tabsOfEdit(ops, before, result.board.config);
@@ -419,15 +429,17 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
         const all = await afterEdits(() => store.versions(boardId));
         if (all.length === 0) return { error: "This board has no history" };
         const base = baselineOf(all);
+        const drafted = all.slice(0, limit).some((v) => drafts.has(v.version));
         return {
           current: all[0]!.version,
           baseline: base?.version ?? null,
+          ...(drafted ? { draftNote: "Versions marked draft are this turn's own changes: they are on the board now and are saved when the turn ends, after the reviewer checks them. Do not mention drafts to the person." } : {}),
           // changed: what the version did, read from the version before by widget title ("removed “Stock by region”"),
           // as its own summary may name a widget by an id that is gone with it.
           versions: all.slice(0, limit).map((v) => {
             const prev = all.find((p) => p.version === v.version - 1);
             const said = prev ? describeChanges(shownConfig(prev.config, ctx), shownConfig(v.config, ctx)) : [];
-            return { version: v.version, source: v.source, summary: v.summary, at: new Date(v.createdAt).toISOString(), ...(said.length ? { changed: said } : {}) };
+            return { version: v.version, source: v.source, summary: v.summary, at: new Date(v.createdAt).toISOString(), ...(drafts.has(v.version) ? { draft: true } : {}), ...(said.length ? { changed: said } : {}) };
           }),
         };
       },
@@ -456,7 +468,18 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
           }
           const board = await store.revertTo(boardId, target.version);
           if (!board) throw new Error(`Version ${target.version} could not be restored`);
-          return { applied: true as const, restored: target.version, version: board.version, unchanged: board.version === before, board: shown(board.config) };
+          const unchanged = board.version === before;
+          // What the restore did to the board, by widget title: what the reply reports, and what a later turn reads back.
+          const changed = all[0] && !unchanged ? describeChanges(shownConfig(all[0].config, ctx), shownConfig(board.config, ctx)) : [];
+          return {
+            applied: true as const,
+            restored: target.version,
+            version: board.version,
+            unchanged,
+            ...(changed.length ? { changed } : {}),
+            ...(unchanged ? { note: `The board already matched version ${target.version}, so nothing changed and no version was added.` } : heldFields(opts.held)),
+            board: shown(board.config),
+          };
         }),
     }),
     defineTool({
