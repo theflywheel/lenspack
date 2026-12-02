@@ -167,7 +167,8 @@ describe("what the chat is told", () => {
     const host: Host = { name: "clinic", pack, packYaml: "pack: clinic\n", connector: supersetConnector(b.client, binding), store: b.store, ctx: {}, boards: [] };
     registerLlmAdapter({ kind, defaultBaseUrl: "mock:", build: () => model });
     const providers: Provider[] = [{ ...buildProvider({ name: "m", kind, model: "m" }), available: true }];
-    const server = createServer(createApp([host], { providers }));
+    // As the Superset host runs it: every write goes through the tab rules' guard, which must pass the flag on.
+    const server = createServer(createApp([host], { providers, boardGuard: () => async () => null }));
     servers.push(server);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/clinic/b/chat?model=m`;
