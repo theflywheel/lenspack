@@ -13,7 +13,8 @@ export type { Row };
 
 export interface Executor {
   readonly dialect: Dialect;
-  query(sql: string, params: unknown[], opts?: { timeoutMs?: number }): Promise<Row[]>;
+  /** cache: false is for a cache in front (cachedExecutor): the statement is run, and its rows are not kept. */
+  query(sql: string, params: unknown[], opts?: { timeoutMs?: number; cache?: false }): Promise<Row[]>;
 }
 
 export const DEFAULT_TIMEOUT_MS = 15_000;

@@ -46,6 +46,14 @@ export type BoardHost = {
   loadFilterOptions?(field: string): Promise<FilterOption[]>;
   loadVersions?(): Promise<BoardVersion[]>;
   revertTo?(version: number): Promise<Board | null>;
+  /**
+   * Downloads of a widget's data, for a caller the server lets export: the formats it offers, the
+   * most rows a file holds, and the download itself (under the board's selections). Absent: no button.
+   */
+  exports?: WidgetExports;
 };
+
+export type ExportFormat = "csv" | "xlsx";
+export type WidgetExports = { formats: ExportFormat[]; maxRows?: number; download(id: string, format: ExportFormat, selections: Record<string, string>): Promise<void> };
 
 export type { Board, BoardConfig, BoardOp, BoardVersion, Catalogue, LayoutItem, PatchResult, Query };

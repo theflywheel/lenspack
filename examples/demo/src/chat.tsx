@@ -12,7 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "./components/ui/card";
 import { Input } from "./components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 import { Feedback, clientInfo, reportEvent } from "./feedback";
-import { type AnswerCardData, ExplainBlock } from "./explain";
+import { type AnswerCardData, type CallExports, ExplainBlock } from "./explain";
 import { Markdown } from "./markdown";
 
 // The chat panel beside the board.
@@ -170,6 +170,7 @@ export function ChatPanel({
   effort,
   onEffortChange,
   selections,
+  exports,
 }: {
   base: string;
   suggestions: string[];
@@ -187,6 +188,8 @@ export function ChatPanel({
   onEffortChange: (e: string) => void;
   /** The board's filter selections now: sent with each question, as the turn's context. */
   selections?: () => Record<string, string>;
+  /** Downloads of an answer's data calls, when the server lets this caller export. */
+  exports?: CallExports;
 }) {
   const efforts = models.find((m) => m.name === model)?.efforts;
   // A turn waiting for a place in the server's queue: its place and about how long (queue.ts).
@@ -378,7 +381,7 @@ export function ChatPanel({
                   // A clarifying question's readings: buttons under the latest reply only, each sending its reading.
                   mi === messages.length - 1 && !busy ? <QuickReplies key={i} q={p.data as ClarifyData} onPick={(o, q) => void ask(o.text, false, { question: q.question, option: o.label })} /> : null
                 ) : p.type === "data-answer-card" ? (
-                  <ExplainBlock key={i} x={p.data as AnswerCardData} onOpen={() => reportEvent("explain-opened", (m.parts as Part[]).find((q) => q.type === "data-turn")?.data as { turnId?: string } | undefined)} />
+                  <ExplainBlock key={i} x={p.data as AnswerCardData} exports={exports} onOpen={() => reportEvent("explain-opened", (m.parts as Part[]).find((q) => q.type === "data-turn")?.data as { turnId?: string } | undefined)} />
                 ) : p.type === "data-usage" ? (
                   <UsageLine key={i} u={p.data as UsageData} />
                 ) : p.type === "data-queue" && (p.data as { state?: string }).state === "full" ? (

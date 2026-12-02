@@ -9,7 +9,22 @@ import { join } from "node:path";
 // write of a new month, deletes months older than the retention, and reads
 // itself back for a settings page (the log, and what chat has cost).
 
-export type AuditEvent = { at: string; user: string; pack?: string; board?: string; action: string; outcome: "ok" | "refused" | "denied"; detail?: string; /** A turn about the server itself (the admin panel's usage chat): logged and costed, but left out of the daily review. */ internal?: boolean };
+export type AuditEvent = {
+  at: string;
+  user: string;
+  pack?: string;
+  board?: string;
+  action: string;
+  outcome: "ok" | "refused" | "denied";
+  detail?: string;
+  /** A turn about the server itself (the admin panel's usage chat): logged and costed, but left out of the daily review. */
+  internal?: boolean;
+  /** A download (action "export"): what was exported and how much, never a row of it. */
+  export?: ExportRecord;
+};
+
+/** What an export's audit line says: the widget or the query in words, the selections, the format, the rows, how it ended. */
+export type ExportRecord = { widget?: string; query?: string; filters?: Record<string, string>; format: string; rows: number; capped: boolean; stopped?: string; ms?: number };
 export type Audit = (event: AuditEvent) => void;
 
 /** Appends one JSON line per event. */

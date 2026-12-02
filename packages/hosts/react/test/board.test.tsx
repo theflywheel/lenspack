@@ -155,6 +155,31 @@ describe("removing a widget by hand", () => {
   });
 });
 
+describe("downloading a widget's data", () => {
+  it("offers a download on each data widget only when the host can export, with the board's selections", async () => {
+    const download = vi.fn(async () => undefined);
+    const { unmount } = render(
+      <BoardProvider board={board()} catalogue={catalogue} host={host()}>
+        <Board />
+      </BoardProvider>,
+    );
+    expect(screen.queryByTestId("export-t")).toBeNull();
+    unmount();
+    render(
+      <BoardProvider board={board()} catalogue={catalogue} host={host({ exports: { formats: ["csv", "xlsx"], maxRows: 1000, download } })} initialSelections={{ region: "north" }}>
+        <Board />
+      </BoardProvider>,
+    );
+    // Every widget with data; a text widget has none.
+    expect(["k", "c", "t"].every((id) => screen.queryByTestId(`export-${id}`))).toBe(true);
+    expect(screen.queryByTestId("export-n")).toBeNull();
+    fireEvent.click(screen.getByTestId("export-t"));
+    expect(screen.getByText(/Up to 1,000 rows/)).toBeTruthy();
+    fireEvent.click(screen.getByTestId("export-t-xlsx"));
+    await waitFor(() => expect(download).toHaveBeenCalledWith("t", "xlsx", { region: "north" }));
+  });
+});
+
 describe("a compared breakdown table", () => {
   it("shows previous, change and share after the measure, and the Other row past the page", async () => {
     const r = applyOps(

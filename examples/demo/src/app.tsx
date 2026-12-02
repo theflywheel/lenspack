@@ -3,7 +3,8 @@ import * as React from "react";
 import { BookOpen, ChevronDown, Copy, History, LayoutGrid, Lock, Plus, RotateCcw, Trash2, Undo2, Users, X } from "lucide-react";
 
 import type { Board as BoardT, Catalogue } from "@lenspack/core";
-import { Board, BoardProvider, DrillPath, lazyAdapter, useBoard, useFilters, useVersions, versionByline, type BoardHost, type FilterOption, type RemovedWidget, type WidgetData } from "@lenspack/react";
+import { Board, BoardProvider, DrillPath, lazyAdapter, useBoard, useFilters, useVersions, versionByline, type BoardHost, type ExportFormat, type FilterOption, type RemovedWidget, type WidgetData } from "@lenspack/react";
+import { download, queryExportPath, widgetExportPath } from "./download";
 
 import { Button } from "./components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover";
@@ -211,6 +212,8 @@ const isView = (v: string | null): v is View => (VIEWS as readonly string[]).inc
 type Catalog = { example: string; description?: string; boards: Entry[] }[];
 /** Who the server says is signed in; absent on an open server. */
 type Me = { user: string; edit: boolean; maintain: boolean; usage?: boolean; signOut?: string };
+/** Downloads, when the server lets this caller export: the formats and where a file stops. */
+type Exporting = { formats: ExportFormat[]; maxRows: number } | null;
 
 // "Removed … · Undo": no confirmation before a removal, because every change is
 // a version; this is the quick way back. It goes by itself after a while.
@@ -255,6 +258,7 @@ export function App() {
   const [state, setState] = React.useState<{ board: BoardT; catalogue: Catalogue; writable: boolean } | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
   const [me, setMe] = React.useState<Me | null>(null);
+  const [exporting, setExporting] = React.useState<Exporting>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   // Edits made by hand (a drag, an ×, a rollback): the chat says
   // what it will be told once they settle. Chat's own edits do not count.
@@ -279,6 +283,7 @@ export function App() {
       if (!r.examples) return setProblem(r.error ?? "The board API did not answer");
       setCatalog(r.examples);
       setMe(r.me ?? null);
+      setExporting(r.export ?? null);
       setChatEnabled(!!r.chat);
       const ms: ModelInfo[] = r.models ?? [];
       setModels(ms);
@@ -357,6 +362,9 @@ export function App() {
         const hit = primer.current?.options[field];
         return hit ? Promise.resolve(hit) : api(`${base}/options?field=${encodeURIComponent(field)}`);
       },
+      ...(exporting
+        ? { exports: { formats: exporting.formats, maxRows: exporting.maxRows, download: (id: string, format: ExportFormat, selections: Record<string, string>) => download(widgetExportPath(base, id, format, selections)) } }
+        : {}),
       loadVersions: async () => (await api(`${base}/versions`)).map((v: { createdAt: string }) => ({ ...v, createdAt: new Date(v.createdAt) })),
       // Read-only boards show their history without the restore buttons.
       ...(writable
@@ -368,7 +376,7 @@ export function App() {
           }
         : {}),
     }),
-    [base, writable],
+    [base, writable, exporting],
   );
 
   // Making, copying, sharing and deleting boards: what owners need.
@@ -594,6 +602,7 @@ export function App() {
                   effort={effort}
                   onEffortChange={setEffort}
                   selections={() => picked.current}
+                  exports={exporting ? { formats: exporting.formats, download: (call, format) => download(queryExportPath(base, call, format)) } : undefined}
                 />
               </React.Suspense>
             ) : (
