@@ -126,7 +126,9 @@ export function supersetBoards(opts: SupersetBoardsOptions): SupersetBoards {
       await inner.create({ id, pack, title: config.title, config });
       log(`${id}: read dashboard ${dashId} (${Object.keys(config.widgets).length} widgets${n.length ? `, ${n.length} kept as Superset's` : ""}${other})`);
     } else if (JSON.stringify({ ...current.config, packVersion: 0 }) !== JSON.stringify({ ...config, packVersion: 0 })) {
-      await inner.replaceConfig({ id, config, source: "superset", summary: "changed in Superset" });
+      // Only the grid settings differ (a board kept from before boards on Superset were read as not packed): not an edit in Superset.
+      const gridOnly = JSON.stringify({ ...current.config, packVersion: 0, grid: config.grid }) === JSON.stringify({ ...config, packVersion: 0 });
+      await inner.replaceConfig({ id, config, source: "superset", summary: gridOnly ? "grid read again from Superset" : "changed in Superset" });
       log(`${id}: dashboard ${dashId} changed in Superset${unconnected !== wasUnconnected ? other || "; its charts read the pack's data again" : ""}`);
     }
   }
