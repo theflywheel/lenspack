@@ -33,7 +33,13 @@ have picked, and the pack's catalogue, and answers with numbers it read through 
 ## Follow-ups and new chats
 
 The assistant keeps the conversation's recent turns (8 by default, `historyTurns`), so "and last year?" works.
-Edits made by hand between turns are summarised for it, so it knows the board changed. **New chat** clears the
+Edits made by hand between turns are summarised for it, so it knows the board changed.
+
+A chat panel may send back only the words of earlier replies, without the queries and edits behind them (the
+Superset panel does). The assistant is told that those calls were made, so it never takes back an earlier answer just
+because no query is shown for it. It changes an earlier figure only when a new query gives a different one. For each
+earlier reply, Lenspack also tells it what that reply queried and what it changed on the board, from its own record of
+the turn. That record is kept for the person who asked, on that board, for 12 hours, and a restart clears it. **New chat** clears the
 conversation for this board without touching the board; an Undo note brings it back for a few seconds.
 
 ## Picking a model

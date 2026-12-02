@@ -15,7 +15,9 @@ The chat panel inside Superset has a language menu: **Auto**, **English**, **Fra
 question such as "Ran a query", status and error lines, and limit messages) and the suggested questions follow the pick.
 A tool the panel has no words for shows a neutral "Other step" in the panel's language, never its internal name.
 
-- **Auto** sends no language hint (the model detects it), and the reply follows whatever language the person used.
+- **Auto** sends no language hint, and the reply follows the language of the person's latest message. When that
+  message's words make its language clear (English, French, Portuguese or Hindi), the assistant is told it by name, so
+  a French question after English ones gets a French reply.
 - **A picked language** is the speech hint, the reply language and the panel's own words.
 - **Without a pick**, the panel follows Superset's language when one was chosen there (Superset's default,
   English, does not count), else the deployment's default. A locale counts by its first two letters, so Superset's
