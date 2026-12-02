@@ -6,7 +6,42 @@ import * as React from "react";
 
 type Cell = string | number | boolean | null;
 type Statement = { language: "sql" | "json"; text: string; params?: string[]; cachedAt?: string; note?: string };
-type Call = { description: string; statements?: Statement[]; after?: string; columns: { key: string; label: string; format?: string }[]; rows: Cell[][]; total: number; saved?: { asOf: string } };
+type Call = { description: string; statements?: Statement[]; after?: string; columns: { key: string; label: string; format?: string }[]; rows: Cell[][]; total: number; saved?: { asOf: string }; query?: unknown; now?: string };
+type Format = "csv" | "xlsx";
+/** Downloads of a data call in full: the formats the server offers, and the download. */
+export type CallExports = { formats: Format[]; download(call: { query: unknown; now?: string; description: string }, format: Format): Promise<void> };
+const FORMAT_NAMES: Record<Format, string> = { csv: "CSV", xlsx: "Excel" };
+
+// "Download all rows: CSV · Excel" under a data call that carries its query.
+function CallDownload({ c, exports }: { c: Call & { query: unknown }; exports: CallExports }) {
+  const [busy, setBusy] = React.useState<Format | null>(null);
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const go = async (f: Format) => {
+    setBusy(f);
+    setProblem(null);
+    try {
+      await exports.download({ query: c.query, now: c.now, description: c.description }, f);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <p className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground" data-testid="explain-download">
+      <span>Download all rows:</span>
+      {exports.formats.map((f, k) => (
+        <React.Fragment key={f}>
+          {k > 0 && <span aria-hidden="true">·</span>}
+          <button type="button" disabled={!!busy} onClick={() => void go(f)} className="rounded px-1 font-medium text-[var(--declared)] hover:bg-muted disabled:opacity-60">
+            {busy === f ? "preparing…" : FORMAT_NAMES[f]}
+          </button>
+        </React.Fragment>
+      ))}
+      {problem && <span role="alert" className="text-destructive">{problem}</span>}
+    </p>
+  );
+}
 type Selection = { field: string; label: string; value: string; applied: boolean };
 export type AnswerCardData = { calls: Call[]; more?: number; sql: boolean; selections?: Selection[] };
 
@@ -80,7 +115,7 @@ function Rows({ c }: { c: Call }) {
   );
 }
 
-export function ExplainBlock({ x, onOpen }: { x: AnswerCardData; onOpen?: () => void }) {
+export function ExplainBlock({ x, onOpen, exports }: { x: AnswerCardData; onOpen?: () => void; exports?: CallExports }) {
   const [open, setOpen] = React.useState(false);
   const id = React.useId();
   if (!x.calls?.length) return null;
@@ -110,6 +145,7 @@ export function ExplainBlock({ x, onOpen }: { x: AnswerCardData; onOpen?: () => 
             {c.statements?.map((s, k) => <StatementBlock key={k} s={s} />)}
             {c.after && <p className="text-[11px] text-muted-foreground">{c.after}</p>}
             <Rows c={c} />
+            {exports?.formats.length && c.query ? <CallDownload c={c as Call & { query: unknown }} exports={exports} /> : null}
           </section>
         ))}
         {x.more ? <p className="text-[11px] text-muted-foreground">{x.more} more data calls are not shown.</p> : null}

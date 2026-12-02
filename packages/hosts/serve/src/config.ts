@@ -6,7 +6,7 @@ import { elasticsearchConnector } from "@lenspack/elasticsearch";
 import { type Connector, check } from "@lenspack/engine";
 import { fileProposals } from "@lenspack/agent";
 import { parsePackText } from "@lenspack/pack";
-import { type Executor, type Writer, driverFor, filePath, openSource, sqlStore } from "@lenspack/sql";
+import { DEFAULT_MAX_ROWS, type Executor, type Writer, driverFor, filePath, openSource, sqlStore } from "@lenspack/sql";
 import YAML from "yaml";
 import { z } from "zod";
 
@@ -14,6 +14,7 @@ import type { BoardFile, Host } from "./app";
 import { deploymentContextSchema } from "@lenspack/policy";
 
 import { authSchema, hiddenKeys, packRuleSchema } from "./auth";
+import { exportSchema } from "./export";
 
 // lenspack.yaml: which sources exist, which pack reads which source, and where
 // boards are kept. Secrets are never written here — only `env:NAME`, read from
@@ -142,6 +143,11 @@ export const configSchema = z.object({
   state: z.string().optional(),
   /** Switches (see features.ts): on or off by name; the admin panel can change them while the server runs. */
   features: z.record(z.boolean()).optional(),
+  /**
+   * Downloads of a widget's or a chat answer's data as CSV or XLSX (export.ts): true, or { maxRows, pageRows, formats,
+   * who, concurrent, maxSeconds }. Absent or false: no downloads.
+   */
+  export: exportSchema.optional(),
 });
 export type LenspackConfig = z.infer<typeof configSchema>;
 
@@ -183,6 +189,8 @@ export async function openConfig(config: LenspackConfig, dir: string, env = proc
   const at = (p: string) => (isAbsolute(p) ? p : join(dir, p));
   const closers: (() => Promise<void>)[] = [];
   const connectors = new Map<string, Connector>();
+  // Each SQL source's row cap per statement: an export's pages stay under it.
+  const rowCaps = new Map<string, number>();
   const skipped = new Set<string>();
   for (const [name, raw] of Object.entries(config.sources)) {
     const src = resolveSecrets(raw, env);
@@ -204,6 +212,7 @@ export async function openConfig(config: LenspackConfig, dir: string, env = proc
     const { connector, connection } = await openSource(url, { base: dir, defaultTimeoutMs: src.timeoutMs, maxRows: "maxRows" in src ? src.maxRows : undefined, cacheTtlMs: "cacheTtlMs" in src ? src.cacheTtlMs : undefined });
     closers.push(connection.close);
     connectors.set(name, connector);
+    rowCaps.set(name, ("maxRows" in src ? src.maxRows : undefined) ?? DEFAULT_MAX_ROWS);
   }
 
   // Boards live apart from the data: a pack's source is read-only to lenspack.
@@ -249,6 +258,7 @@ export async function openConfig(config: LenspackConfig, dir: string, env = proc
       boards: p.boards ? readBoards(at(p.boards)) : [],
       proposals: fileProposals(at(join(config.proposals ?? ".", `${name}.proposals.json`))),
       ...(p.access ? { access: p.access } : {}),
+      ...(rowCaps.has(p.source) ? { rowCap: rowCaps.get(p.source) } : {}),
     });
   }
   return { hosts, sources: connectors, close: async () => void (await Promise.all(closers.map((c) => c()))) };

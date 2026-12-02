@@ -38,6 +38,8 @@ export function cachedExecutor(inner: Executor, opts: { cache?: Cache; ttlMs?: n
   return {
     dialect: inner.dialect,
     async query(sql, params, o) {
+      // An export's pages: read once, and never kept, so they cannot crowd the cache or the memory.
+      if (o?.cache === false) return inner.query(sql, params, o);
       const key = `${prefix}|${sql}|${JSON.stringify(params)}`;
       const hit = await cache.get(key);
       if (hit) return hit;

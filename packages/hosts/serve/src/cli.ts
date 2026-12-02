@@ -13,6 +13,7 @@ import { adminSettings } from "./admin";
 import { cacheRoutes } from "./reuse";
 import { fileTelemetry, staticItems } from "./telemetry";
 import { explainFrom, openConfig, readConfig, resolveSecrets } from "./config";
+import { exportFrom } from "./export";
 import { hashPassword } from "./password";
 import { startRuntime } from "./runtime";
 
@@ -86,7 +87,7 @@ async function main() {
         // With usage: in the config, every model call is also kept in a file that outlives the process.
         usageFile: config.usage ? resolve(dir, config.usage) : undefined,
         budget: config.budget,
-        app: { ui, page, auth: adapter, rights, audit, historyTurns: config.historyTurns, reuse, queue: gate, explain: () => explainFrom(config.explain), ...(telemetry ? { telemetry } : {}), ...(admin && review ? { review: admin.app.review, definitions: review.turn } : {}) },
+        app: { ui, page, auth: adapter, rights, audit, historyTurns: config.historyTurns, reuse, queue: gate, explain: () => explainFrom(config.explain), export: exportFrom(config.export), ...(telemetry ? { telemetry } : {}), ...(admin && review ? { review: admin.app.review, definitions: review.turn } : {}) },
         log,
         routes: (rt) => {
           if (!review && !cachePage) return () => {};

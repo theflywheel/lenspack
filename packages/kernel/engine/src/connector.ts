@@ -38,6 +38,8 @@ export type SourceStatement = {
 
 export type ExecuteOptions = {
   timeoutMs?: number;
+  /** false: neither answer from nor fill a cache of answers (an export's pages would crowd out everything else). */
+  cache?: false;
   /** Told what ran, once per statement, by connectors that know it. Never changes the answer. */
   ran?: (statement: SourceStatement) => void;
 };

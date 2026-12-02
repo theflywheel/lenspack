@@ -251,6 +251,7 @@ A heatmap (one measure over two dimensions: a breakdown's dimension as columns a
 - **Row scope** (`ctx.scope`) narrows every query, filter menus included, on every connector. A number the scope cannot reach is refused (`OUT_OF_SCOPE`), never shown unnarrowed.
 - Every change, refused change and denied request is passed to an `audit` hook with the user (`audit: file.jsonl` in the config).
 - Every model call is metered (`usage: file.jsonl` keeps one line per call), and `budget:` caps a day's spend for the server and per user: over a cap, chat answers 429 before calling a model. See [docs/llm.md](docs/llm.md#metering).
+- **Downloads are off by default.** `export:` turns on CSV and XLSX downloads of a widget's data (with the board's filters) or of a chat answer's query, in full: read from the source a page at a time, each page its own statement under the source's timeout and row cap, streamed to the browser, and stopped at `export.maxRows` with a line in the file that says so. `who:` names who may export (user names, `role:<name>`); the server checks it, and the button is shown only to them. Each export is an audit line (who, what, filters, format, rows), never its rows.
 - `run_sql` is off by default; when on, it is one SELECT/WITH, read-only, timeboxed, row-capped, and its results can never become a widget. It bypasses the pack, so on a tenant-scoped pack it is refused unless enabled as `role-scoped`, meaning the database role is the fence.
 - Pack `sql` fragments are trusted code. Review them like code.
 
@@ -267,6 +268,7 @@ audit: ./audit.jsonl
 usage: ./usage.jsonl
 state: ./state                     # switches, admin definitions, open questions, the daily review; the admin panel at /_lenspack/admin/
 budget: { usdPerDay: 20, usdPerUserPerDay: 2 }
+export: { maxRows: 1000000, who: ["role:analyst"] }   # CSV and XLSX downloads; absent: none
 ```
 
 More in [docs/security.md](docs/security.md).

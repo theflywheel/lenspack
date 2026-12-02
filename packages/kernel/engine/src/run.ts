@@ -14,6 +14,8 @@ export type RunOptions = {
   timeoutMs?: number;
   /** Set by the engine for a computed query's base: every series, at most this many rows. */
   baseRows?: number;
+  /** false: the source's cache of answers is neither read nor filled (an export). */
+  cache?: false;
 };
 
 // Groups fetched per operand of a cross-entity measure. The operands are
@@ -363,7 +365,7 @@ async function runOne(query: Query, opts: RunOptions): Promise<WidgetData> {
     const bound = resolve(query, opts.pack, opts.ctx, opts.connector.capabilities);
     if (opts.baseRows) bound.base = { rows: opts.baseRows };
     const plan = await opts.connector.compile(bound, opts.pack);
-    return await opts.connector.execute(plan, { timeoutMs: opts.timeoutMs });
+    return await opts.connector.execute(plan, { timeoutMs: opts.timeoutMs, ...(opts.cache === false ? { cache: false as const } : {}) });
   } catch (e) {
     if (e instanceof ResolveError) return refusal(e);
     throw e;
@@ -517,6 +519,57 @@ export async function widgetPage(config: BoardConfig, id: string, page: number, 
   const data = await run({ ...query, limit: pageSize + 1, offset }, opts);
   const records = data.records ?? [];
   return { ...data, records: records.slice(0, pageSize), total: Math.min(records.length, pageSize), page: n, pageSize, offset, hasNext: records.length > pageSize };
+}
+
+/** The query a widget runs under the board's selections, as resolveBoard runs it. Throws ResolveError for a widget with none. */
+export function widgetQuery(config: BoardConfig, id: string, opts: Pick<RunOptions, "pack" | "connector" | "ctx">, selections: Record<string, string> = {}): Query {
+  const widget = config.widgets[id];
+  if (!widget) throw new ResolveError("NOT_SUPPORTED", `There is no widget "${id}" on this board`, id);
+  const query = drilledQuery(config, id, widget, selections, opts.pack, { ctx: opts.ctx, capabilities: opts.connector.capabilities });
+  if (!query) throw new ResolveError("NOT_SUPPORTED", "A text widget has no data", id);
+  return query;
+}
+
+/** How far an export reads: rows per statement, and rows in all. */
+export type ExportLimits = { pageRows: number; maxRows: number };
+/** How an export ended: the rows it read, and whether more were left at maxRows. */
+export type ExportEnd = { rows: number; capped: boolean };
+
+/**
+ * Every answer a query has, for a download, a page at a time so that no more than one page is held.
+ * A table of rows is read past its own limit and past the source's row cap: one statement per page
+ * of pageRows (plus one row, to tell whether there is more), ordered so pages line up, until the
+ * rows run out or maxRows is reached. Any other query is one answer, as its widget draws it.
+ *
+ * Each page is its own statement under the source's timeout and row cap, and none is kept in the
+ * source's cache. "Now" is fixed once, so a relative window ("the last 30 days") is the same window
+ * on every page. A refusal or a source error throws, on the first page or a later one.
+ */
+export async function* exportPages(query: Query, given: RunOptions, limits: ExportLimits): AsyncGenerator<WidgetData, ExportEnd> {
+  const opts: RunOptions = { ...given, ctx: { ...given.ctx, now: nowOf(given.ctx) }, cache: false };
+  // run() answers a refusal as data; here it stops the export.
+  const fail = (data: WidgetData) => new ResolveError("NOT_SUPPORTED", data.error ?? "the source did not answer", undefined, data.hint);
+  if (query.kind !== "rows") {
+    const data = await run(query, opts);
+    if (data.error) throw fail(data);
+    yield data;
+    return { rows: data.records?.length ?? data.rows.length, capped: false };
+  }
+  const pageRows = Math.max(1, Math.floor(limits.pageRows));
+  const maxRows = Math.max(1, Math.floor(limits.maxRows));
+  let read = 0;
+  while (true) {
+    const want = Math.min(pageRows, maxRows - read);
+    // offset is set even on the first page: a paged statement is ordered (by the table's order, then every column).
+    const data = await run({ ...query, limit: want + 1, offset: read } as Query, opts);
+    if (data.error) throw fail(data);
+    const records = data.records ?? [];
+    const page = records.length > want ? records.slice(0, want) : records;
+    if (page.length) yield { ...data, records: page, total: page.length };
+    read += page.length;
+    if (records.length <= want) return { rows: read, capped: false };
+    if (read >= maxRows) return { rows: read, capped: true };
+  }
 }
 
 /** The query behind a dimension's values: its groups by a count, largest first, optionally those containing q. */
