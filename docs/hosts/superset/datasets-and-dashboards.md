@@ -236,6 +236,19 @@ becomes the grid. A chart Lenspack cannot say exactly (custom SQL filters, ad ho
 below, a heatmap shaded per row or column) is kept as Superset's: a widget the model can move, resize or remove but
 not rewrite. So is a chart whose dataset is not in `datasets:`, and the chat cannot answer questions from that dataset.
 
+The chat is told which of the two reasons applies to each chart kept as Superset's, so its reply names the real one:
+"its data isn't connected to the assistant" (the dataset is not in `datasets:`) or "the assistant can't rebuild it
+exactly" (it reads the data, but not that chart's custom filter, metric or chart type).
+
+**A dashboard about other data.** With `dashboardScope: any`, the assistant also shows on dashboards built on
+datasets the pack does not list, for example a dashboard about another campaign. When a dashboard has charts and
+every one of them reads a dataset outside `datasets:`, the chat is told that this dashboard's data isn't connected to
+it. It then says so before answering a question about the data, never presents figures from the pack's own datasets
+as being about this dashboard, and adds no charts from them unless the person asks after being told. Saved answers are
+not used there. The log says it once when the dashboard is read (`none of its charts reads a dataset of the pack …`).
+A dashboard with no charts yet (a new one, or one with notes only) is not treated this way. To connect such a
+dashboard, add its datasets to `datasets:`.
+
 **Ad hoc metrics.** Charts made in Superset often use an ad hoc metric rather than a saved one. One that is a single
 plain aggregate is read as the pack measure with the same aggregation and column, a saved metric or an overlay
 measure (a saved metric first): `SUM(col)`, `COUNT(*)` (or ClickHouse's `count()`), `COUNT(col)`,

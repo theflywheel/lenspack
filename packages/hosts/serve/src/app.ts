@@ -5,7 +5,7 @@ import { type ModelMessage, type ToolSet, type UIMessage, type UIMessageChunk, t
 
 import { type BoardConfig, type BoardOp, type BoardStore, type Catalogue, type Ownership, type PersonalPort, type WriteCheck, RefusedWrite, applyOps, guardedStore, boardConfigSchema, changesSince, describeChanges, emptyBoard, opSchema, querySchema, recentRemovals, stagedStore, summarise } from "@lenspack/core";
 import { type Connector, type Ctx, type Notice, ResolveError, budgetedConnector, checkOps, dimensionValues, emptyQueryMeter, explain, meteredConnector, resolveBoard, widgetPage } from "@lenspack/engine";
-import { type AnswerCard, type Asker, type ProposalStore, type Reuse, type ReuseBase, type ReuseTurn, type TurnDefinitions, type Telemetry, type TurnCapture, type TurnGate, type TurnLog, type TurnResult, type TabPort, answerCard, boardTools, clarifyOf, clarifyTool, definitionsKey, localTurnGate, looksLikeEdit, memoryTurnLog, quickReplyOf, selectionsFrom, tabsText, toVercelAI, turnKeyOf, viewFrom, widgetChanges } from "@lenspack/agent";
+import { type AnswerCard, type Asker, type ProposalStore, type Reuse, type ReuseBase, type ReuseTurn, type TurnDefinitions, type Telemetry, type TurnCapture, type TurnGate, type TurnLog, type TurnResult, type TabPort, answerCard, boardTools, clarifyOf, clarifyTool, definitionsKey, localTurnGate, looksLikeEdit, memoryTurnLog, quickReplyOf, selectionsFrom, tabsText, toVercelAI, unconnectedText, turnKeyOf, viewFrom, widgetChanges } from "@lenspack/agent";
 import { NOT_TURNED_ON_MESSAGE, type Principal, accessNote, adminRights, answerView, boardRights, decide, limitLanguage, limitMessage, mayUse, offeredModels, otherTenant, principalOf, shownConfig, showsStatement, viewerSelections } from "@lenspack/policy";
 import { type Pack, catalogueFrom } from "@lenspack/pack";
 
@@ -883,6 +883,8 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
     // Where the viewer is on the host's page (the tab they have open), as the host page said; the tab names come from the store.
     const turnView = viewFrom(body.view);
     let tabs = (await h.store.tabs?.(boardId).catch(() => [])) ?? [];
+    // A host dashboard none of whose charts reads the pack's data: the prompt says so (kernel/agent unconnected.ts).
+    let unconnected = (await h.store.unconnected?.(boardId).catch(() => false)) ?? false;
     const turnId = randomUUID();
     const scope = { user, pack: h.name, board: boardId, turn: turnId, sinks: [ledger, ...(opts.usageSinks ?? [])], collect: calls };
     // A staged edit is a draft until the turn ends: its audit line says so, and the turn's
@@ -905,7 +907,7 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
     const picked = typeof body.language === "string" && (body.language === "auto" || LANGUAGE.test(body.language)) ? body.language : undefined;
     const language = opts.language || picked ? { ...opts.language?.(), reply: picked ?? null } : undefined;
     const access = accessNote(h.ctx);
-    let system = systemParts(pack, turnCatalogue, config, h.ctx.now, changes, language, { clarify: clarifying, access, layout: tabsText(tabs, turnView) + tabRules, name, removed, readOnly, copy: !!personal?.offersCopy });
+    let system = systemParts(pack, turnCatalogue, config, h.ctx.now, changes, language, { clarify: clarifying, access, layout: tabsText(tabs, turnView) + tabRules + unconnectedText(unconnected, !!readOnly), name, removed, readOnly, copy: !!personal?.offersCopy });
     const modelMessages = await convertToModelMessages(recentTurns(body.messages, (typeof opts.historyTurns === "function" ? opts.historyTurns() : opts.historyTurns) ?? 8));
     // No reply line in a script this user neither wrote in nor picked (Latin always passes): reply-script.ts.
     const replyGuard = keepReplyScripts(replyScripts(userTexts(body.messages), picked));
@@ -943,7 +945,8 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
     const reuseTurn: ReuseTurn = { packName: h.name, pack, board: boardId, config, ctx: h.ctx, connector: turnConnector, store: h.store, proposals: h.proposals, question: instruction, firstTurn: body.messages.filter((m) => m.role === "user").length <= 1, picked, rules: opts.language?.(), selections, ...(turnView ? { view: turnView } : {}), promptVersion: promptVersionFor(name), readOnly, copy: !!personal?.offersCopy, fresh: body.fresh === true, builder: builderModel.name, small: smallModel(models, { router: roles.router, builder: builderModel.name, meter: scope }), spentUsd: () => calls.reduce((n, c) => n + (c.usd ?? 0), 0), examples: h.pack.examples, ...(opts.reuse ? { base: await reuseBase(byName.get(h.name) ?? h) } : {}) };
     // Its own answer card: a replay that gives up part-way leaves nothing in the full turn's.
     const savedCard = shown && answerCard({ ...shown, pack, dialect: h.connector.kind, selections, unusedSelections: viewer.dropped, assistant: name });
-    const reused = await opts.reuse?.serve({ ...reuseTurn, onData: savedCard?.onData, onEdit: (e) => audit({ user, pack: h.name, board: boardId, action: "chat-edit", outcome: e.outcome, detail: `saved plan: ${e.ops.join(",")}${e.version !== undefined ? ` → v${e.version}` : ""}` }) }).catch(async (e) => {
+    // Not on a board whose data isn't connected: that answer must start by saying so, which only the full turn does.
+    const reused = unconnected ? undefined : await opts.reuse?.serve({ ...reuseTurn, onData: savedCard?.onData, onEdit: (e) => audit({ user, pack: h.name, board: boardId, action: "chat-edit", outcome: e.outcome, detail: `saved plan: ${e.ops.join(",")}${e.version !== undefined ? ` → v${e.version}` : ""}` }) }).catch(async (e) => {
       await endTurn(undefined, true);
       throw e;
     });
@@ -987,7 +990,8 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
         config = view(now.config);
         startVersion = now.version;
         tabs = (await h.store.tabs?.(boardId).catch(() => [])) ?? [];
-        system = systemParts(pack, turnCatalogue, config, h.ctx.now, changes, language, { clarify: clarifying, access, layout: tabsText(tabs, turnView) + tabRules, name, removed, readOnly, copy: !!personal?.offersCopy });
+        unconnected = (await h.store.unconnected?.(boardId).catch(() => false)) ?? false;
+        system = systemParts(pack, turnCatalogue, config, h.ctx.now, changes, language, { clarify: clarifying, access, layout: tabsText(tabs, turnView) + tabRules + unconnectedText(unconnected, !!readOnly), name, removed, readOnly, copy: !!personal?.offersCopy });
         before = summarise(config);
         reuseTurn.config = config;
       }

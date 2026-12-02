@@ -45,6 +45,11 @@ export interface BoardStore {
   admit?(id: string, ops: BoardOp[], view?: BoardView): Promise<string | null>;
   /** The tabs of the host's layout, in reading order, with the widgets on each; none when it has no tabs. */
   tabs?(id: string): Promise<BoardTab[]>;
+  /**
+   * For a store that keeps the board in a host's own layout: true when the board has charts and none of them reads
+   * the pack's data (a host dashboard built on other data). A board with no charts is not. Absent: never.
+   */
+  unconnected?(id: string): Promise<boolean>;
   replaceConfig(input: { id: string; config: BoardConfig; source?: string; summary?: string }): Promise<Board>;
   versions(id: string): Promise<BoardVersion[]>;
   revertTo(id: string, version: number): Promise<Board | null>;
@@ -206,6 +211,7 @@ export function stagedStore(inner: BoardStore, boardId: string): StagedStore {
     versions,
     ...(inner.admit ? { admit: (id: string, ops: BoardOp[], view?: BoardView) => inner.admit!(id, ops, view) } : {}),
     ...(inner.tabs ? { tabs: (id: string) => inner.tabs!(id) } : {}),
+    ...(inner.unconnected ? { unconnected: (id: string) => inner.unconnected!(id) } : {}),
     async patch(input) {
       if (input.id !== boardId) return inner.patch(input);
       const board = await current();

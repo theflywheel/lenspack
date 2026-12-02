@@ -11,5 +11,6 @@ export * from "./clarify";
 export * from "./definitions";
 export * from "./personal";
 export * from "./view";
+export * from "./unconnected";
 export * from "./tabs";
 export * from "./turns";

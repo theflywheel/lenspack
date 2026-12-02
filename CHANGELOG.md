@@ -9,6 +9,16 @@ brought it.
 
 ## Not yet released
 
+### 2 December 2026
+
+- **The chat says when a dashboard's data isn't connected to it.** In Superset, a chart kept as Superset's now carries
+  why: its dataset is not one the assistant reads, or the assistant can't rebuild it exactly. Replies name that reason.
+  On a dashboard whose charts all read datasets outside the pack (a dashboard about other data, with the assistant on
+  every dashboard), the chat says the dashboard's data isn't connected before answering, never passes off figures from
+  the pack's datasets as being about it, and doesn't add charts from them unless asked after being told. Empty
+  dashboards are not affected. Nothing to change to upgrade. See
+  [Datasets and dashboards](docs/hosts/superset/datasets-and-dashboards.md#dashboards-are-boards).
+
 ### 1 December 2026
 
 - **Several packs in Superset.** `superset.yaml` can list `packs:`, one per subject, each with its datasets, dashboards,

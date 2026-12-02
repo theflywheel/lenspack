@@ -104,8 +104,10 @@ you still see it, reload the page." rather than "There is no such chart."
 ## Superset specifics
 
 Inside Superset, every change is sent to Superset before it counts, and a change Superset refuses is undone. A
-chart Lenspack cannot express exactly is kept as Superset's: the assistant can move, resize or remove it, but not
-rewrite it. On a dashboard with tabs or columns, charts inside tabs are read, the assistant is told which tab the
+chart Lenspack cannot express exactly, or whose dataset the pack does not read, is kept as Superset's: the assistant
+can move, resize or remove it, but not rewrite it, and it says which of the two is the reason. On a dashboard where
+every chart reads data the pack does not have, the assistant first says that the dashboard's data isn't connected to
+it (see [Datasets and dashboards](../hosts/superset/datasets-and-dashboards.md#dashboards-are-boards)). On a dashboard with tabs or columns, charts inside tabs are read, the assistant is told which tab the
 viewer has open, and widgets are added, resized, removed and restored in place inside their tab. Moving a widget on
 such a dashboard is refused: move it in Superset.
 

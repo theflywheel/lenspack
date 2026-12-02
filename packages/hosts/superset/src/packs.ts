@@ -211,6 +211,7 @@ export function packView(inner: BoardStore, name: string): BoardStore {
     },
     ...(inner.admit ? { admit: async (id: string, ops: Parameters<NonNullable<BoardStore["admit"]>>[1], view?: Parameters<NonNullable<BoardStore["admit"]>>[2]) => ((await own(id)) ? inner.admit!(id, ops, view) : `no board ${id}`) } : {}),
     ...(inner.tabs ? { tabs: async (id: string) => ((await own(id)) ? inner.tabs!(id) : []) } : {}),
+    ...(inner.unconnected ? { unconnected: async (id: string) => (await own(id)) && inner.unconnected!(id) } : {}),
     async replaceConfig(input) {
       if (!(await own(input.id))) throw absent(input.id);
       return inner.replaceConfig(input);

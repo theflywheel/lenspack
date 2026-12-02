@@ -68,6 +68,7 @@ export function guardedStore(inner: BoardStore, check: WriteCheck): BoardStore {
     versions: (id) => inner.versions(id),
     ...(inner.admit ? { admit: inner.admit.bind(inner) } : {}),
     ...(inner.tabs ? { tabs: inner.tabs.bind(inner) } : {}),
+    ...(inner.unconnected ? { unconnected: inner.unconnected.bind(inner) } : {}),
     async patch(input) {
       const board = await inner.get(input.id);
       if (board) {
