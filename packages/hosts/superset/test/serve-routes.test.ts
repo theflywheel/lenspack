@@ -195,9 +195,9 @@ describe("Superset mode's server", () => {
     expect(r.body.examples).toEqual(["Visites par région"]);
     expect(r.body.examplesByLang).toMatchObject({ en: ["Visits by region"], fr: ["Visites par région"] });
     expect(r.body.language.options).toEqual(expect.arrayContaining(["auto", "en", "fr", "hi"]));
-    // Every switch is on by default but the daily review, which costs money, and the two tab switches.
-    const { "review.daily": daily, chatTabs, playground, ...rest } = r.body.features;
-    expect([daily, chatTabs, playground]).toEqual([false, false, false]);
+    // Every switch is on by default but the daily review, which costs money, the two tab switches and the button hints.
+    const { "review.daily": daily, chatTabs, playground, askHints, ...rest } = r.body.features;
+    expect([daily, chatTabs, playground, askHints]).toEqual([false, false, false, false]);
     expect(Object.values(rest).every((v) => v === true)).toBe(true);
   });
 
