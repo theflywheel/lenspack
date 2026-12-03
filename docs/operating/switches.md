@@ -21,7 +21,7 @@ and the environment only.
 
 ## The switches
 
-All are on by default except the daily review, which costs money, and the two tab switches, `chatTabs` and `playground`.
+All are on by default except the daily review, the two tab switches, `chatTabs` and `playground`, and the button hints, `askHints`.
 
 | switch | label | off means | enforced by |
 |---|---|---|---|
@@ -46,6 +46,7 @@ All are on by default except the daily review, which costs money, and the two ta
 | `personalDashboards` | My dashboards and saved layouts | no My dashboards or Saved layouts menus; the chat can't make, copy or delete dashboards or save or apply layouts (dashboards already made stay). Superset only; see [Personal dashboards](../features/personal-dashboards.md) | the server |
 | `chatTabs` | Tabs made through the chat | (off by default) the chat doesn't make, rename or delete tabs. On: people who may edit a dashboard can, within the limits. Superset only; see [Tabs on dashboards](../features/tabs.md) | the server |
 | `playground` | Playground tabs | (off by default) viewers change nothing. On: anyone who can open a dashboard can have tabs of their own on it, named after them, and change only those. Superset only; see [Tabs on dashboards](../features/tabs.md#the-playground) | the server |
+| `askHints` | Hints by the button | (off by default) no hints. On: on a dashboard, a greeting and two of the pack's example questions appear in small speech bubbles above the button; clicking a question opens the chat and asks it. Once per dashboard per browser tab, and not again for a week in that browser once the chat is opened or the hints are closed. Hidden on narrow screens. Superset only | the page |
 
 ## Reading them
 
