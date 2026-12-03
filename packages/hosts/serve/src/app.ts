@@ -649,7 +649,7 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
           const [data, options] = await Promise.all([
             include.has("data") ? resolveBoard(board.config, run) : undefined,
             include.has("options")
-              ? Promise.all(board.config.filters.filter((f) => f.type !== "host").map(async (f) => [f.field, await dimensionValues(f.field, run)] as const)).then(Object.fromEntries)
+              ? Promise.all(board.config.filters.filter((f) => f.type !== "host" && f.type !== "daterange").map(async (f) => [f.field, await dimensionValues(f.field, run)] as const)).then(Object.fromEntries)
               : undefined,
           ]);
           return json(res, 200, { board: told(board), catalogue, writable: mine, ...notice, ...(data ? { data } : {}), ...(options ? { options } : {}) });

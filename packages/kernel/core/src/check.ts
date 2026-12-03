@@ -36,10 +36,11 @@ function editDistance(a: string, b: string) {
 /** Why a filter cannot go on this board, or null. A host filter only ever comes from the host. */
 export function filterProblem(filter: Filter, draft: BoardConfig, catalogue: Catalogue): Problem | null {
   if (filter.type === "host") return { error: "A filter kept as the host has it can only come from the host" };
-  if (filter.type === "daterange" ? filter.field !== "time" : !findDimension(catalogue, filter.field))
+  if (filter.type === "daterange" ? filter.field !== "time" && findDimension(catalogue, filter.field)?.type !== "time" : !findDimension(catalogue, filter.field))
     return filter.type === "daterange"
-      ? { error: 'A date range filter sets time; its field is "time"' }
+      ? { error: 'A date range filter is on "time" (the window) or on a time dimension', hint: nearest(filter.field, ["time", ...catalogue.dimensions.filter((d) => d.type === "time").map((d) => d.key)]) ?? undefined }
       : { error: `"${filter.field}" is not a dimension in this pack`, hint: nearest(filter.field, catalogue.dimensions.map((d) => d.key)) ?? undefined };
+  if (filter.match && (filter.type !== "daterange" || filter.field === "time")) return { error: "Only a date range on a time dimension has match" };
   if (filter.default?.values && filter.type !== "select") return { error: "Only a select filter has default values" };
   const missing = filter.applies.filter((target) => target !== "*" && !draft.widgets[target]);
   return missing.length > 0 ? { error: `Filter targets widgets that do not exist: ${missing.join(", ")}` } : null;
