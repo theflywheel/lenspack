@@ -1,4 +1,4 @@
-import { type BoardConfig, type Query, type Widget, drilledDimension } from "@lenspack/core";
+import { type BoardConfig, type FilterClause, type Query, type Widget, drilledDimension } from "@lenspack/core";
 import type { Pack } from "@lenspack/pack";
 
 import { dateRangeWindow, defaultRange } from "./calendar";
@@ -60,6 +60,12 @@ export function packAtLevel(pack: Pack, level: string | null): Pack {
   return view;
 }
 
+/** A date range on a time dimension as a filter: the window is half-open, so within ends a millisecond before it. */
+function dimensionRange(dimension: string, window: { from: string; to: string }, match: "within" | "after" = "within"): FilterClause {
+  if (match === "after") return { dimension, op: "gte", value: window.to };
+  return { dimension, op: "between", value: [window.from, new Date(Date.parse(window.to) - 1).toISOString()] };
+}
+
 /**
  * A widget's query under the board's selections. A selection on a hierarchy
  * level applies to every widget that can be narrowed by it (and quietly not to
@@ -79,11 +85,15 @@ export function drilledQuery(
   let q: Query = widget.query;
   const covers = (f: BoardConfig["filters"][number]) => f.applies.includes("*") || f.applies.includes(id);
   // A date range sets the window of the widgets it covers: the selection, or
-  // the filter's default ("the last month"), in the pack's time zone.
+  // the filter's default ("the last month"), in the pack's time zone. On a time
+  // dimension it narrows by that dimension instead: within the range, or after
+  // its last day.
   for (const f of config.filters.filter((x) => x.type === "daterange" && covers(x))) {
     const chosen = selections[f.field] || defaultRange(f.default, nowOf(opts.ctx), pack.timeZone);
     const window = chosen ? dateRangeWindow(chosen, pack.timeZone) : null;
-    if (window) q = { ...q, time: window } as Query;
+    if (!window) continue;
+    if (f.field === "time") q = { ...q, time: window } as Query;
+    else q = { ...q, filters: [...(q.filters ?? []), dimensionRange(f.field, window, f.match)] } as Query;
   }
   const explicit = config.filters.filter((f) => f.type !== "daterange" && f.type !== "host" && selections[f.field] && covers(f));
   const drill = Object.keys(selections).filter((k) => selections[k] && hierarchyOf(pack, k) && !explicit.some((f) => f.field === k));

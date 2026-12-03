@@ -1,3 +1,4 @@
+import type { Filter } from "@lenspack/core";
 import * as React from "react";
 
 import { labelOf } from "./format";
@@ -56,7 +57,8 @@ export function useFilters() {
   React.useEffect(() => {
     if (!host.loadFilterOptions) return;
     let cancelled = false;
-    for (const filter of filters) {
+    // A date range is picked from a calendar, not from the values a column holds.
+    for (const filter of filters.filter((f) => f.type !== "daterange")) {
       void host.loadFilterOptions(filter.field).then((opts) => {
         if (!cancelled) setOptions((prev) => ({ ...prev, [filter.field]: opts }));
       });
@@ -85,13 +87,54 @@ export function useFilters() {
   };
 }
 
+/** A daterange selection, "from..to" (inclusive local dates), as its two ends; "" when not picked. */
+export function rangeEnds(value: string): { from: string; to: string } {
+  const m = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/.exec(value);
+  return m ? { from: m[1]!, to: m[2]! } : { from: "", to: "" };
+}
+
+/**
+ * A date range filter as date inputs: from and to, or one date for a filter
+ * that keeps what comes after it. A range is chosen once both ends are set and
+ * in order; clearing an end goes back to the filter's default.
+ */
+export function DateRangeInputs({ filter, value, onChange, className }: { filter: Filter; value: string; onChange: (value: string) => void; className?: string }) {
+  const picked = rangeEnds(value);
+  const [from, setFrom] = React.useState(picked.from);
+  const [to, setTo] = React.useState(picked.to);
+  React.useEffect(() => {
+    setFrom(picked.from);
+    setTo(picked.to);
+  }, [picked.from, picked.to]);
+  const pick = (f: string, t: string) => {
+    setFrom(f);
+    setTo(t);
+    if (!f || !t) return f || t ? undefined : onChange("");
+    if (f <= t) onChange(`${f}..${t}`);
+  };
+  if (filter.match === "after")
+    return <input type="date" className={className} aria-label={filter.label} data-testid={`filter-${filter.field}`} value={to} onChange={(e) => pick(e.target.value, e.target.value)} />;
+  return (
+    <>
+      <input type="date" className={className} aria-label={`${filter.label}: from`} data-testid={`filter-${filter.field}-from`} value={from} max={to || undefined} onChange={(e) => pick(e.target.value, to)} />
+      <input type="date" className={className} aria-label={`${filter.label}: to`} data-testid={`filter-${filter.field}-to`} value={to} min={from || undefined} onChange={(e) => pick(from, e.target.value)} />
+    </>
+  );
+}
+
 export function FilterBar() {
   const { filters, shown, active, select, clear } = useFilters();
   if (!shown) return null;
   return (
     <div className="lp-filter-bar" data-testid="lp-filter-bar">
       <DrillPath />
-      {filters.map((filter) => (
+      {filters.map((filter) =>
+        filter.type === "daterange" ? (
+          <label key={filter.id} className="lp-filter" title={filter.narrows}>
+            <span className="lp-filter-label">{filter.label}</span>
+            <DateRangeInputs filter={filter} value={filter.value} onChange={(v) => select(filter.field, v)} />
+          </label>
+        ) : (
         <label key={filter.id} className="lp-filter" title={filter.narrows}>
           <span className="lp-filter-label">{filter.label}</span>
           <select data-testid={`filter-${filter.field}`} value={filter.value} onChange={(e) => select(filter.field, e.target.value)}>
@@ -103,7 +146,8 @@ export function FilterBar() {
             ))}
           </select>
         </label>
-      ))}
+        ),
+      )}
       {active && (
         <button type="button" className="lp-link" onClick={clear}>
           Clear

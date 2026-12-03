@@ -147,7 +147,9 @@ export function plan(bound: BoundPlan, pack: Pack): { ast: Ast; shape: Shape } {
     r: { t: "bin", op: "<", l: c, r: bound_(w.to) },
   });
 
-  for (const f of bound.filters) where.push(filterExpr(dimRef(f.dimension), f.op, f.value));
+  // A time dimension compares with instants: an ISO date-time arrives as text and is sent as a timestamp.
+  for (const f of bound.filters)
+    where.push(f.dimension.def.type === "time" ? filterExpr(dimRef(f.dimension), f.op, instants(f.value), "timestamp") : filterExpr(dimRef(f.dimension), f.op, f.value));
 
   // For a comparison, both windows share one scan and the aggregate picks its
   // rows with a CASE; otherwise the window is an ordinary predicate.
@@ -343,9 +345,12 @@ export function plan(bound: BoundPlan, pack: Pack): { ast: Ast; shape: Shape } {
 // LIKE's own wildcards (and its escape character), matched literally.
 const likeEscape = (v: unknown) => String(v).replace(/[\\%_]/g, (c) => `\\${c}`);
 
-function filterExpr(ref: Expr, op: BoundFilter["op"], value: unknown): Expr {
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+const instants = (v: unknown): unknown => (Array.isArray(v) ? v.map(instants) : typeof v === "string" && INSTANT.test(v) ? new Date(v) : v);
+
+function filterExpr(ref: Expr, op: BoundFilter["op"], value: unknown, cast?: "timestamp"): Expr {
   const v = value as string | number | boolean | (string | number | boolean)[];
-  const one = (x: unknown) => param(x);
+  const one = (x: unknown) => param(x, x instanceof Date ? cast : undefined);
   switch (op) {
     case "eq":
       return { t: "bin", op: "=", l: ref, r: one(v) };

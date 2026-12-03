@@ -226,6 +226,36 @@ describe("<FilterBar>", () => {
   });
 });
 
+describe("<FilterBar> date ranges", () => {
+  it("picks dates from inputs, not from a column's values, and sets a range once both ends are in", async () => {
+    const withDates = { ...catalogue, dimensions: [...catalogue.dimensions, { key: "renewed", label: "Renewed", entity: "items", type: "time" as const, verified: true }] };
+    const r = applyOps(
+      config(),
+      [
+        { op: "add_filter", filter: { id: "d", type: "daterange", label: "Dates", field: "time", applies: ["*"] } },
+        { op: "add_filter", filter: { id: "n", type: "daterange", label: "Not renewed through", field: "renewed", match: "after", applies: ["*"] } },
+      ],
+      withDates,
+    );
+    if (!r.ok) throw new Error(r.error);
+    const h = host();
+    const onChange = vi.fn();
+    render(
+      <BoardProvider board={board(r.config)} catalogue={withDates} host={h} onSelectionsChange={onChange}>
+        <FilterBar />
+      </BoardProvider>,
+    );
+    await waitFor(() => expect(h.loadFilterOptions).toHaveBeenCalledWith("region"));
+    expect(h.loadFilterOptions).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByTestId("filter-time-from"), { target: { value: "2026-01-01" } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId("filter-time-to"), { target: { value: "2026-01-31" } });
+    expect(onChange).toHaveBeenLastCalledWith({ time: "2026-01-01..2026-01-31" });
+    fireEvent.change(screen.getByTestId("filter-renewed"), { target: { value: "2026-02-28" } });
+    expect(onChange).toHaveBeenLastCalledWith({ time: "2026-01-01..2026-01-31", renewed: "2026-02-28..2026-02-28" });
+  });
+});
+
 describe("<VersionHistory>", () => {
   it("lists versions and restores one", async () => {
     const revertTo = vi.fn(async () => null);

@@ -509,16 +509,16 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
     }),
     defineTool({
       name: "add_filter",
-      description: 'Add a control to the board\'s filter bar: one that narrows it to values of a dimension, or, with field "time", a date range.',
+      description: 'Add a control to the board\'s filter bar: one that narrows it to values of a dimension, or a date range: with field "time" it sets the window, with a time dimension it narrows by that dimension.',
       inputSchema: z.object({
-        field: z.string().describe('The dimension key, or "time" for a date range'),
+        field: z.string().describe('The dimension key, or "time" for a date range on the time window'),
         label: str().describe("What the control is called; defaults to the dimension's label"),
         applies: str("*").describe('"*" for every widget, or widget ids separated by commas'),
         default: str().describe('Optional: what it is set to before anyone picks: values separated by commas (exactly as the data has them), or for a date range "3 months" / "30 days"'),
       }),
       execute: ({ field, label, applies, default: given }) => {
         const dim = catalogue.dimensions.find((d) => d.key === field);
-        const type = field === "time" ? "daterange" : "select";
+        const type = field === "time" || dim?.type === "time" ? "daterange" : "select";
         const filter = { id: `filter_${field}`, type, label: label.trim() || dim?.label || (field === "time" ? "Dates" : field), field, applies: targetsOf(applies) } as const;
         return apply([{ op: "add_filter", filter: { ...filter, ...defaultOf(type, given) } }]);
       },
