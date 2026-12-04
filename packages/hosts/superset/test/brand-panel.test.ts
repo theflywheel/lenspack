@@ -110,7 +110,7 @@ describe("the chat panel's name", () => {
 
   it("reads the brand from /_superset/info when mounted without it", async () => {
     supersetLocale(null);
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (String(url).endsWith("/_superset/info") ? { features: {}, brand: resolveBrand({ name: "Campaign assistant", buttonLabel: "Ask the data" }) } : {}), body: null, text: async () => "" })));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => (String(url).includes("/_superset/info?") ? { features: {}, brand: resolveBrand({ name: "Campaign assistant", buttonLabel: "Ask the data" }) } : {}), body: null, text: async () => "" })));
     delete (window as unknown as Record<string, unknown>).LenspackChat;
     new Function(web("chat.js"))();
     const root = document.createElement("div");

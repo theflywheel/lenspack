@@ -250,7 +250,8 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
   mkdirSync(stateDir, { recursive: true });
   // Set below, once the settings are read and Lenspack's Superset account is known.
   let client!: ReturnType<typeof supersetClient>;
-  const admin = adminSettings(stateDir, config, env);
+  // Each pack's own language (packs[].language), over the deployment's on its dashboards; checked against the offer here.
+  const admin = adminSettings(stateDir, config, env, { packLanguages: new Map(specs.flatMap((spec) => (spec.name && spec.language ? [[spec.name, spec.language] as const] : []))) });
   log(admin.featuresLine());
   log(admin.limitsLine());
   // The deployment's data boundary (@lenspack/policy boundary.ts, docs/hosts/superset/runtime.md): the deploy config's,
@@ -746,7 +747,8 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
       await store.pull(board, true);
       log(`bound dashboard ${id} (${head.result.dashboard_title})`);
     }
-    return { board, dashboard: id, title: head.result.dashboard_title, notes: store.notes.get(board) ?? [], pack: slot.name, examplesByLang: examplesByLanguage(slot.live().overlay.examples) };
+    // language: the chat's starting language on this dashboard, its pack's own default when it sets one (the overlay's button reads it).
+    return { board, dashboard: id, title: head.result.dashboard_title, notes: store.notes.get(board) ?? [], pack: slot.name, examplesByLang: examplesByLanguage(slot.live().overlay.examples), language: { default: admin.languageFor(slot.name).default } };
   }
 
   /**
@@ -775,9 +777,23 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
       measures: l.pack.measures.length,
       scope: slot.scope.clauses,
       access: slot.spec.access ?? null,
-      warnings: [...l.warnings, ...l.scopeWarnings],
+      warnings: [...l.warnings, ...l.scopeWarnings, ...admin.packLanguageWarnings(slot.name).map((w) => `${w}, on this pack's dashboards`)],
       packLayer: { version: l.version, fields: Object.keys(l.layer), ...(l.notApplied ? { notApplied: l.notApplied } : {}) },
+      // The pack's own language (null: the deployment's applies), and what applies on its dashboards now.
+      language: slot.spec.language ? { own: slot.spec.language, applied: ((x) => ({ default: x.default, board: x.board, titles: x.titles }))(admin.languageFor(slot.name)) } : null,
     };
+  };
+  /**
+   * The pack whose language the panel starts in on a board (<prefix>/info?board=): the board's pack, when the person may
+   * open it; else none, and the deployment's language applies. With one pack, its language is the deployment's.
+   */
+  const languagePackOf = async (url: URL, who: Parameters<typeof principalOf>[0]): Promise<string | null> => {
+    const board = url.searchParams.get("board");
+    if (!several || !board) return null;
+    const slot = await slotOf(board).catch(() => null);
+    if (!slot?.spec.language) return null;
+    // The settings routes are handed the settled caller (signedIn), as bind is: the pack's access rules apply here too.
+    return decide(who as Principal, slot.live().pack, { name: slot.name, rules: slot.spec.access, host: slot.ctx, board }) ? slot.name : null;
   };
   const send = (res: ServerResponse, status: number, body: string, type: string) => {
     res.writeHead(status, { "content-type": type, ...NO_STORE });
@@ -1109,6 +1125,7 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
         log,
         adminName,
         writable: () => !!idKey(),
+        packOf: languagePackOf,
         supersetLogs: async (since) => {
           const r = await supersetActions(client, { dashboards: Object.values(dashboards), from: since, to: new Date() });
           return { available: r.available, ...(r.reason ? { reason: r.reason } : {}), count: r.actions.length, lastSeen: r.actions.reduce<string | null>((m, a) => (m === null || a.at > m ? a.at : m), null) };

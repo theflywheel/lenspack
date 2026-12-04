@@ -9,6 +9,17 @@ brought it.
 
 ## Not yet released
 
+### 4 December 2026
+
+- **A language per pack in Superset.** Each entry under `packs:` may set `language: { default, board, titles }`, so a
+  French pack and an English pack on the same Superset each start the chat, and write new titles, in their own
+  language. The panel starts in the person's pick, else Superset's language, else the pack's default, else the
+  deployment's. A pack's languages must be among the deployment's `language.offer`, or the server doesn't start; if
+  an admin later narrows the offer, the pack's dashboards fall back to the deployment's language and the settings say
+  so in the pack's warnings. Templates don't carry it. Deployments with one pack, and packs that don't set it, are
+  unchanged. Upgrading needs the Lenspack server only, not the Superset plugin. See
+  [A language per pack](docs/hosts/superset/packs.md#a-language-per-pack).
+
 ### 2 December 2026
 
 - **The chat no longer takes back its own checked answers.** The Superset panel sends earlier replies back as words
