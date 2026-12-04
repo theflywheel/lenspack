@@ -118,9 +118,10 @@ export type AppOptions = {
   /**
    * The deployment's language rules (settings, read per turn). With it, each
    * turn's prompt says which language to reply and title in; the request's
-   * `language` ("auto", "fr", …) is the user's pick.
+   * `language` ("auto", "fr", …) is the user's pick. Asked with the turn's
+   * pack name, so a pack may have a board language of its own.
    */
-  language?: () => Omit<LanguagePolicy, "reply">;
+  language?: (pack?: string) => Omit<LanguagePolicy, "reply">;
   /** Usage telemetry (@lenspack/agent telemetry.ts): a record per turn and transcription, and POST /api/_telemetry for client events. */
   telemetry?: Telemetry;
   /** The caller's role names as telemetry records them (Superset's signed role names); absent, the sign-in's roles. */
@@ -384,10 +385,10 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
   const queue = opts.queue ?? localTurnGate();
   const turnLog = opts.turns ?? memoryTurnLog();
   // Saved answers refreshed on a schedule or when data changes run as their askers, from these hosts (reuse/index.ts).
-  opts.reuse?.attach(prewarmTurns({ hosts: live, providers, router: opts.roles?.router, rules: () => opts.language?.(), promptVersion: () => promptVersionFor(opts.brand?.().name), sinks: [ledger, ...(opts.usageSinks ?? [])] }), hosts.find((x) => x.pack.timeZone)?.pack.timeZone);
+  opts.reuse?.attach(prewarmTurns({ hosts: live, providers, router: opts.roles?.router, rules: (pack) => opts.language?.(pack), promptVersion: () => promptVersionFor(opts.brand?.().name), sinks: [ledger, ...(opts.usageSinks ?? [])] }), hosts.find((x) => x.pack.timeZone)?.pack.timeZone);
   // What every saved answer of a pack shares on this deployment (the kernel's ReuseBase): the pack as hosted, before any
   // caller's access narrows it, its definitions, the prompt version, the language rules and the pack's own row scope.
-  const reuseBase = async (h: Host): Promise<ReuseBase> => ({ pack: h.pack, definitions: await definitionsVersion(opts.definitions, h.name, h.pack), promptVersion: promptVersionFor(opts.brand?.().name), rules: opts.language?.(), scope: h.ctx.scope ?? [] });
+  const reuseBase = async (h: Host): Promise<ReuseBase> => ({ pack: h.pack, definitions: await definitionsVersion(opts.definitions, h.name, h.pack), promptVersion: promptVersionFor(opts.brand?.().name), rules: opts.language?.(h.name), scope: h.ctx.scope ?? [] });
   // At start, saved answers that can no longer be served (an earlier prompt, pack, scope or definitions) are dropped.
   if (opts.reuse) {
     const r = opts.reuse;
@@ -915,7 +916,7 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
     const picked = typeof body.language === "string" && (body.language === "auto" || LANGUAGE.test(body.language)) ? body.language : undefined;
     // On auto, the latest message's language is named when its words say so, so the reply follows it, not the chat so far.
     const latest = !picked || picked === "auto" ? messageLanguage(instruction) : null;
-    const language = opts.language || picked ? { ...opts.language?.(), reply: picked ?? null, ...(latest ? { latest } : {}) } : undefined;
+    const language = opts.language || picked ? { ...opts.language?.(h.name), reply: picked ?? null, ...(latest ? { latest } : {}) } : undefined;
     const access = accessNote(h.ctx);
     const recent = recentTurns(body.messages, (typeof opts.historyTurns === "function" ? opts.historyTurns() : opts.historyTurns) ?? 8);
     const modelMessages = await convertToModelMessages(recent);
@@ -956,7 +957,7 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
     // A question answered before, by someone with the same access, on the same pack and board: answered from the
     // saved plan without the agent (reuse/, docs/features/saved-answers.md). "Ask fresh" (fresh: true) always runs the agent.
     // The viewer's dashboard filter selections are part of what is asked (?f_<field>= or the body's selections).
-    const reuseTurn: ReuseTurn = { packName: h.name, pack, board: boardId, config, ctx: h.ctx, connector: turnConnector, store: h.store, proposals: h.proposals, question: instruction, firstTurn: body.messages.filter((m) => m.role === "user").length <= 1, picked, rules: opts.language?.(), selections, ...(turnView ? { view: turnView } : {}), promptVersion: promptVersionFor(name), readOnly, copy: !!personal?.offersCopy, fresh: body.fresh === true, builder: builderModel.name, small: smallModel(models, { router: roles.router, builder: builderModel.name, meter: scope }), spentUsd: () => calls.reduce((n, c) => n + (c.usd ?? 0), 0), examples: h.pack.examples, ...(opts.reuse ? { base: await reuseBase(byName.get(h.name) ?? h) } : {}) };
+    const reuseTurn: ReuseTurn = { packName: h.name, pack, board: boardId, config, ctx: h.ctx, connector: turnConnector, store: h.store, proposals: h.proposals, question: instruction, firstTurn: body.messages.filter((m) => m.role === "user").length <= 1, picked, rules: opts.language?.(h.name), selections, ...(turnView ? { view: turnView } : {}), promptVersion: promptVersionFor(name), readOnly, copy: !!personal?.offersCopy, fresh: body.fresh === true, builder: builderModel.name, small: smallModel(models, { router: roles.router, builder: builderModel.name, meter: scope }), spentUsd: () => calls.reduce((n, c) => n + (c.usd ?? 0), 0), examples: h.pack.examples, ...(opts.reuse ? { base: await reuseBase(byName.get(h.name) ?? h) } : {}) };
     // Its own answer card: a replay that gives up part-way leaves nothing in the full turn's.
     const savedCard = shown && answerCard({ ...shown, pack, dialect: h.connector.kind, selections, unusedSelections: viewer.dropped, assistant: name });
     const savedRead: DataCall[] = [];
