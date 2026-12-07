@@ -1,6 +1,11 @@
-import { type Catalogue, type Ownership, type ScopeClause, filterClauseSchema, queryKeys } from "@lenspack/core";
+import { type Catalogue, type Ownership, type ScopeClause, queryKeys } from "@lenspack/core";
 import { type Pack, operands, parseExpr } from "@lenspack/pack";
 import { z } from "zod";
+
+import { API_KEY_PREFIX, API_KEY_ROLE, type AdminAccess, PASSWORD_PREFIX, PASSWORD_ROLE } from "./access";
+import { inBoardScope } from "./board-scope";
+import { type AttributeValue, type PackRule, firstRule } from "./pack-rules";
+import { type EditScopeFacts, inEditScope } from "./personal";
 
 // Who may see and change what, as one pure function of the caller, the pack
 // and the deployment's rules. The host that knows the user (a sign-in, a
@@ -15,8 +20,15 @@ export type Identity = {
   user: string;
   /** Roles and groups from the identity provider: what rights by role and a pack's access rules match. */
   roles?: string[];
-  /** Narrows every query to this tenant. Must agree with a tenant the pack is pinned to. */
+  /** The host's stable id for the user (Superset's user id), when it has one: rules may name it as "id:<n>". */
+  userId?: string | number;
+  /** Narrows every query to this tenant. Must agree with a tenant the pack is pinned to. Rules read it as the attribute "tenant". */
   tenant?: string;
+  /**
+   * What the host or sign-in says about the caller beyond their roles (a sign-in's claims: an assigned area, a
+   * region), by name. A pack's access rules may match on them and fill row filters from them ("{attribute:area}").
+   */
+  attributes?: Record<string, AttributeValue>;
   /** Row scope: filters every query carries, whatever the board asks; one with an entity, every query reading it. */
   scope?: ScopeClause[];
   /** Keys the host already keeps from this caller; a pack's rules add to them. */
@@ -26,12 +38,24 @@ export type Identity = {
   /** Boards the host does not let this caller open (a host dashboard they may not view): not listed, and opened as if absent. */
   hiddenBoards?: string[];
   /**
+   * The only boards the deployment puts the assistant on, for this caller: its listed boards and the copies of them
+   * people made (boardScope "listed", boardsInScope()). Any other board is neither listed nor opened, as if absent.
+   * Absent: every board. Like hiddenBoards, it only narrows.
+   */
+  onlyBoards?: string[];
+  /**
    * Entities the host lets this caller read on one board only, by board id, with the row scope on each (Superset's
    * dashboard roles: a dashboard opened through one reads its charts' datasets, there and nowhere else). They stay
    * among hiddenEntities everywhere else; decide() for that board, which the caller may open, reads them. See
    * boardGrant().
    */
   boardEntities?: Record<string, BoardEntities>;
+  /**
+   * The deployment keeps edits to the caller's own boards (Superset's editScope: own): `own` lists the boards that
+   * are theirs, admins edit as before while `adminsExempt`, and `why` is the refusal anywhere else. It narrows
+   * boardRights' edit, never widens it. See editScopeFacts().
+   */
+  editScope?: EditScopeFacts;
   /**
    * Why the host keeps keys, entities or boards from this caller, in words for them ("your Superset access doesn't
    * include it. A Superset admin can give you access."). A refusal of something the host keeps says it
@@ -48,6 +72,8 @@ export type Identity = {
   maintain?: boolean;
   /** May read the AI usage page, which names every user. Absent: as maintain. */
   usage?: boolean;
+  /** May use the assistant at all (the deployment's users rule, settled by principalOf). Absent: yes. See mayUse(). */
+  uses?: boolean;
   /**
    * Set when the caller may read a board and ask about it, but not change it: the chat still answers,
    * and every edit tool replies with this message (e.g. "you can view this dashboard but not edit it").
@@ -62,60 +88,75 @@ export type BoardEntities = { entities: string[]; scope?: ScopeClause[] };
 /** An identity with its rights settled: maintain implies edit, usage follows maintain unless set. Absent maintain is no. */
 export type Principal = Identity & { roles: string[]; edit: boolean; usage: boolean };
 
-/** Rights by user name, "role:<name>" for anyone with that role or group, or "*". */
-export type Rights = { editors: string[]; maintainers: string[]; usage?: string[] };
+/**
+ * Rights by user name, "role:<name>" for anyone with that role or group, or "*". `admins` says who holds Lenspack's
+ * admin role (ADMIN_ROLE): absent, whoever the host already gave a role named "admin" (DEFAULT_ADMINS). `users` says
+ * who may use the assistant at all: absent, everyone signed in; admins always may.
+ */
+export type Rights = { editors: string[]; maintainers: string[]; usage?: string[]; admins?: string[]; users?: string[] };
 export const NO_RIGHTS: Rights = { editors: [], maintainers: [] };
 
-/** The principal an identity is under the deployment's rights by user and role. Rights only add; applying it twice changes nothing. */
+/** Lenspack's admin role: what adminRights() reads. principalOf() alone gives it, by the deployment's admins rule. */
+export const ADMIN_ROLE = "admin";
+/** The admins rule when a deployment names none: a role named "admin", as every sign-in had before the rule existed. */
+export const DEFAULT_ADMINS: readonly string[] = [`role:${ADMIN_ROLE}`];
+
+/**
+ * The principal an identity is under the deployment's rights by user and role. Rights only add, except Lenspack's
+ * admin role: the admins rule alone decides it, so a host role that happens to be called "admin" counts only when
+ * the rule names it (the default does). Applying it twice changes nothing.
+ */
 export function principalOf(id: Identity, rights: Rights = NO_RIGHTS): Principal {
-  const roles = id.roles ?? [];
+  const given = id.roles ?? [];
   // A role: entry matches roles only, so a user named like one gets nothing from it.
-  const among = (list: string[]) => list.some((e) => e === "*" || (e.startsWith("role:") ? roles.includes(e.slice(5)) : e === id.user));
+  const among = (list: readonly string[]) => list.some((e) => e === "*" || matchesEntry(id, e, given));
+  // The one place a host's roles become Lenspack's admin role.
+  const admin = among(rights.admins ?? DEFAULT_ADMINS);
+  // The admin sign-in's and the API keys' marks are never a host's to give (passwordAdmin() and apiKeyAdmin() add them after this).
+  const own = given.filter((r) => r !== PASSWORD_ROLE && r !== API_KEY_ROLE);
+  const roles = admin ? (own.includes(ADMIN_ROLE) ? own : [...own, ADMIN_ROLE]) : own.filter((r) => r !== ADMIN_ROLE);
   const maintain = !!id.maintain || among(rights.maintainers);
-  // Open question, not applied: the usage page for admins only would be `const usage = roles.includes("admin");`
   const usage = id.usage ?? (rights.usage ? among(rights.usage) : maintain);
-  const { user, tenant, scope, hidden, hiddenEntities, hiddenBoards, boardEntities, hiddenReason, packs, grants, readOnly } = id;
+  // The users rule switches the assistant on per person; admins always pass. Once settled "no", it stays no.
+  const uses = id.uses !== false && (admin || !rights.users || among(rights.users));
+  const { user, userId, tenant, attributes, scope, hidden, hiddenEntities, hiddenBoards, onlyBoards, boardEntities, hiddenReason, packs, grants, readOnly, editScope } = id;
   // Only what is set, so a principal compares equal to the one it was built from.
   return {
     user,
+    ...(userId !== undefined ? { userId } : {}),
     roles,
     edit: maintain || !!id.edit || among(rights.editors),
     maintain: maintain || undefined,
     usage,
     tenant: tenant || undefined,
+    ...(attributes && Object.keys(attributes).length ? { attributes } : {}),
     scope,
     hidden,
     hiddenEntities,
     ...(hiddenBoards ? { hiddenBoards } : {}),
+    ...(onlyBoards ? { onlyBoards } : {}),
     ...(boardEntities ? { boardEntities } : {}),
     ...(hiddenReason ? { hiddenReason } : {}),
+    ...(editScope ? { editScope } : {}),
     packs,
     grants,
     readOnly: readOnly || undefined,
+    ...(uses ? {} : { uses: false }),
   };
 }
+
+/** The refusal for someone the users rule leaves out, from every route that answers with data or the chat. */
+export const NOT_TURNED_ON_MESSAGE = "The assistant isn't turned on for your account. An admin can turn it on for you.";
+
+/**
+ * Whether a principal may use the assistant at all: the button, the chat, boards and data. The deployment's users
+ * rule (principalOf) decides it; absent, everyone signed in may. Admins always may.
+ */
+export const mayUse = (who: Pick<Identity, "uses">) => who.uses !== false;
 
 /** Whether a caller holds a host grant; with none named, whether they are trusted with every one. */
 export const holds = (who: Pick<Identity, "grants">, grant?: string) => !who.grants || (grant !== undefined && who.grants.includes(grant));
 
-/**
- * Who may open a pack, and what of it they see. Rules are tried in order and
- * the first whose roles the caller has decides: hide (or only) names the
- * dimensions and measures they may not (or only may) use, and scope adds row
- * filters to every query they run. A caller no rule matches does not see the
- * pack. A pack with no rules is open to everyone signed in.
- */
-export const packRuleSchema = z
-  .object({
-    /** Roles or groups this rule is for; "*" for everyone signed in. */
-    roles: z.array(z.string().min(1)).min(1),
-    hide: z.array(z.string().min(1)).optional(),
-    only: z.array(z.string().min(1)).optional(),
-    scope: z.array(filterClauseSchema).optional(),
-  })
-  .strict()
-  .refine((r) => !(r.hide && r.only), { message: "a rule has hide or only, not both" });
-export type PackRule = z.infer<typeof packRuleSchema>;
 
 /**
  * The keys a rule (or a host's hidden list) keeps from its callers. A measure
@@ -232,6 +273,24 @@ export function visibleCatalogue(catalogue: Catalogue, ctx: Pick<Scoped, "hidden
   return off?.size ? { ...shown, entities: shown.entities.filter((e) => !off.has(e.key)) } : shown;
 }
 
+/**
+ * The viewer's dashboard selections (field → picked value) as a turn may carry them: only those on a dimension of the
+ * pack this caller may use, or on the time range. Any other (a filter on a column the pack leaves out, such as one a
+ * deployment excludes, or on a key kept from the caller) is dropped here, so its value never reaches the model, a saved
+ * answer's key, telemetry or the answer card. `dropped` says how many were, so the card can say a filter on the
+ * dashboard was not used.
+ */
+export function viewerSelections(selections: Record<string, string> | undefined, pack: Pick<Pack, "dimensions">, ctx: Pick<Scoped, "hidden">): { selections: Record<string, string>; dropped: number } {
+  const keys = new Set(pack.dimensions.map((d) => d.key));
+  const kept: Record<string, string> = {};
+  let dropped = 0;
+  for (const [field, value] of Object.entries(selections ?? {})) {
+    if ((field === "time" || keys.has(field)) && !ctx.hidden?.has(field)) kept[field] = value;
+    else dropped++;
+  }
+  return { selections: kept, dropped };
+}
+
 /** The caller's tenant is not the one the pack is pinned to. A tenant may narrow an unpinned pack, never open another tenant's. */
 export const otherTenant = (who: Pick<Identity, "tenant">, host?: Pick<Scoped, "tenant">) => !!(who.tenant && host?.tenant && who.tenant !== host.tenant);
 
@@ -289,8 +348,8 @@ export type Decision<C extends Scoped = Scoped> = {
  * caller may not open the board (boardRights), or when the host grants nothing there. A grant can't open an entity
  * the host doesn't keep from the caller in the first place, and its scope only ever covers the entities it opens.
  */
-export function boardGrant(who: Pick<Identity, "hiddenEntities" | "hiddenBoards" | "boardEntities">, board?: string): { entities: string[]; scope: ScopeClause[] } | null {
-  if (board === undefined || who.hiddenBoards?.includes(board)) return null;
+export function boardGrant(who: Pick<Identity, "hiddenEntities" | "hiddenBoards" | "onlyBoards" | "boardEntities">, board?: string): { entities: string[]; scope: ScopeClause[] } | null {
+  if (board === undefined || who.hiddenBoards?.includes(board) || !inBoardScope(who, board)) return null;
   const grant = Object.hasOwn(who.boardEntities ?? {}, board) ? who.boardEntities![board] : undefined;
   const kept = new Set(who.hiddenEntities ?? []);
   const entities = [...new Set(grant?.entities ?? [])].filter((e) => kept.has(e)).sort();
@@ -312,10 +371,14 @@ const NONE: ReadonlySet<string> = new Set();
 export function decide<C extends Scoped>(who: Principal, pack: Pack, o: { name?: string; rules?: PackRule[]; host?: C; board?: string } = {}): Decision<C> | null {
   if (who.packs && !who.packs.includes(o.name ?? pack.pack)) return null;
   if (otherTenant(who, o.host)) return null;
+  // The first rule for this caller (pack-rules.ts), its row filters filled in from their identity. A rule naming an
+  // attribute they lack doesn't match, so the next is tried; none matching keeps the pack from them.
   let rule: PackRule | undefined;
+  let ruleScope: ScopeClause[] = [];
   if (o.rules) {
-    rule = o.rules.find((r) => r.roles.some((role) => role === "*" || who.roles.includes(role)));
-    if (!rule) return null;
+    const first = firstRule(o.rules, who);
+    if (!first) return null;
+    ({ rule, scope: ruleScope } = first);
   }
   let fromRule = rule && ruleHidden.get(rule);
   if (rule && !fromRule) ruleHidden.set(rule, (fromRule = hiddenKeys(pack, rule)));
@@ -329,7 +392,7 @@ export function decide<C extends Scoped>(who: Principal, pack: Pack, o: { name?:
   // What the host keeps, and its words for why: a refusal of one of these says it is the caller's access.
   const accessHidden = byHost.size || off.size ? { keys: new Set([...byHost, ...off]), reason: who.hiddenReason ?? DEFAULT_HIDDEN_REASON } : undefined;
   const host = o.host ?? ({} as C);
-  const scope = [...(host.scope ?? []), ...(who.scope ?? []), ...(onBoard?.scope ?? []), ...(rule?.scope ?? [])];
+  const scope = [...(host.scope ?? []), ...(who.scope ?? []), ...(onBoard?.scope ?? []), ...ruleScope];
   const granted = onBoard ? { onBoard: { board: o.board!, entities: onBoard.entities } } : {};
   const ctx = { ...host, ...(who.tenant ? { tenant: who.tenant } : {}), ...(scope.length ? { scope } : {}), ...(hidden.size ? { hidden } : {}), ...(off.size ? { hiddenEntities: off } : {}), ...(accessHidden ? { accessHidden } : {}), ...granted } as C;
   const uses = (q: Pack["examples"][number]["query"]) => {
@@ -351,14 +414,69 @@ export function decide<C extends Scoped>(who: Principal, pack: Pack, o: { name?:
 /**
  * What a principal may do on a deployment's admin pages, decided here so every host and every page asks the same
  * question. administer: see and change the settings, the saved answers, the definitions, the open questions and the
- * daily review: the host's admin role (a Superset admin, the built-in admin), never a dashboard's edit right. users:
+ * daily review: Lenspack's admin role, which principalOf() gives by the deployment's admins rule (by default, a role
+ * named "admin"; under Superset, the Superset roles its auth.admins names), never a dashboard's edit right. users:
  * also see who asked what (usernames on the usage board and in review reports), which needs the usage right as well.
- * It only narrows what the host gave: no admin role, no admin pages.
+ * Neither widens what anyone may read of the data.
  */
-export type AdminRights = { administer: boolean; users: boolean };
-export function adminRights(who: { roles?: readonly string[]; usage?: boolean }): AdminRights {
-  const administer = !!who.roles?.includes("admin");
-  return { administer, users: administer && !!who.usage };
+export type AdminRights = {
+  administer: boolean;
+  users: boolean;
+  /** May grant admin (superset-users): an owner, a password admin (the way in when owners are locked out), or an admin API key. */
+  owner: boolean;
+  /** How they qualify, for the admins roster: a role (and which), an owner, a grant, a named password or an admin API key. */
+  via?: "role" | "owner" | "grant" | "password" | "api-key";
+  /** The role's name, the password's name, or the key's name. */
+  detail?: string;
+};
+/**
+ * With `access` (access.ts), the deployment's way of deciding admins is applied here too: under named users, only the
+ * owners and the users they granted administer, and only owners (or a password admin) may grant; under the password,
+ * only a password admin whose name is still on the list; under superset-role, the role. Modes combine: any one lets a
+ * person in. An admin API key (apiKeyAdmin, access.ts) administers in every mode while its name is still set, and may
+ * grant. A host user named like a password admin ("admin:…") or a key ("api:…") never administers. Without `access`, the admin role
+ * principalOf() settled decides, as for every caller already settled under rightsUnder(access, …).
+ */
+export function adminRights(who: { user?: string; userId?: string | number | null; roles?: readonly string[]; usage?: boolean }, access?: AdminAccess): AdminRights {
+  const role = !!who.roles?.includes(ADMIN_ROLE);
+  const signedIn = !!who.user?.startsWith(PASSWORD_PREFIX) && !!who.roles?.includes(PASSWORD_ROLE);
+  const keyed = !!who.user?.startsWith(API_KEY_PREFIX) && !!who.roles?.includes(API_KEY_ROLE);
+  const out = (administer: boolean, owner: boolean, via?: AdminRights["via"], detail?: string): AdminRights => ({ administer, users: administer && !!who.usage, owner: administer && owner, ...(administer && via ? { via } : {}), ...(administer && detail ? { detail } : {}) });
+  if (!access) return out(role, false, signedIn ? "password" : keyed ? "api-key" : role ? "role" : undefined);
+  const has = (m: AdminAccess["modes"][number]) => access.modes.includes(m);
+  // An admin API key: the master override, in every mode, while its name is still set; it may grant admins too.
+  if (keyed) {
+    const name = who.user!.slice(API_KEY_PREFIX.length);
+    return out(role && !!access.apiKeys?.includes(name), true, "api-key", name);
+  }
+  if (signedIn) {
+    const name = who.user!.slice(PASSWORD_PREFIX.length);
+    return out(role && has("password") && access.passwords.includes(name), true, "password", name);
+  }
+  if (!who.user || who.user.startsWith(PASSWORD_PREFIX) || who.user.startsWith(API_KEY_PREFIX)) return out(false, false);
+  const id = { user: who.user, userId: who.userId ?? undefined };
+  if (has("superset-users")) {
+    const named = (list: readonly string[]) => list.some((e) => matchesEntry(id, e));
+    // No owners: nobody administers this way, whatever was granted before (fail closed).
+    if (!access.owners.length) return out(false, false);
+    if (named(access.owners)) return out(true, true, "owner");
+    return out(named(access.granted), false, "grant");
+  }
+  if (has("superset-role")) {
+    const matched = (access.roles ?? []).find((e) => matchesEntry(id, e, who.roles ?? []));
+    return out(role, false, "role", matched ? matched.replace(/^role:/, "") : undefined);
+  }
+  return out(false, false);
+}
+
+/**
+ * Whether one entry of a rule names this identity: "role:<name>" a role it holds, "id:<n>" its host id (userId), else
+ * its user name exactly.
+ */
+export function matchesEntry(id: { user: string; userId?: string | number }, entry: string, roles: readonly string[] = []): boolean {
+  if (entry.startsWith("role:")) return roles.includes(entry.slice(5));
+  if (entry.startsWith("id:")) return id.userId !== undefined && id.userId !== null && String(id.userId) === entry.slice(3);
+  return entry === id.user;
 }
 
 /** May use the admin pages at all (adminRights().administer). */
@@ -369,16 +487,21 @@ export const mayAdminister = (who: { roles?: readonly string[] }) => adminRights
 // they share it with: everyone in their tenant, or the users they name in it,
 // as one user name may sign in under two tenants. A name matches whatever its
 // case. A store that says only `shared` means everyone. A board the host keeps
-// from the caller (a dashboard they may not view in Superset) is neither read
-// nor changed, whatever else holds, its sharing included.
+// from the caller (a dashboard they may not view in Superset), or one outside the
+// deployment's board scope (onlyBoards), is neither read nor changed, whatever
+// else holds, its sharing included. Where the deployment keeps edits to
+// people's own boards (editScope), any other board is read-only to them, and `readOnly` says why.
 export const sameUser = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-export function boardRights(who: Principal, b: Ownership & { id?: string }): { view: boolean; edit: boolean } {
-  if (b.id !== undefined && who.hiddenBoards?.includes(b.id)) return { view: false, edit: false };
+export function boardRights(who: Principal, b: Ownership & { id?: string }): { view: boolean; edit: boolean; readOnly?: string } {
+  if (b.id !== undefined && (who.hiddenBoards?.includes(b.id) || !inBoardScope(who, b.id))) return { view: false, edit: false };
   const sameTenant = (b.tenant ?? "") === (who.tenant ?? "");
   const sharedWith = (b.everyone ?? !!b.shared) || !!b.people?.some((p) => sameUser(p, who.user));
+  const edit = b.owner ? b.owner === who.user && sameTenant && who.edit : !!who.maintain;
+  const outOfScope = edit && !inEditScope(who, b.id);
   return {
     view: !b.owner || (sameTenant && (sharedWith || b.owner === who.user)),
-    edit: b.owner ? b.owner === who.user && sameTenant && who.edit : !!who.maintain,
+    edit: edit && !outOfScope,
+    ...(outOfScope ? { readOnly: who.editScope!.why } : {}),
   };
 }
 
@@ -392,13 +515,13 @@ export function sharingShown<B extends Ownership>(who: Principal, b: B): B {
 // --- the deployment's own records -------------------------------------------------
 //
 // What a caller may do with what the deployment keeps about its own use: the settings page, the usage telemetry log,
-// kept recordings of spoken questions, and the user names in them. Today these follow the host's admin role, as the
+// kept recordings of spoken questions, and the user names in them. Today these follow Lenspack's admin role, as the
 // settings page always has (adminRights); the coming policy document narrows them per role. Nothing here can widen them.
 
 export type RecordRights = {
   /** The settings page and its changes. */
   settings: boolean;
-  /** The usage telemetry log (docs/telemetry.md). */
+  /** The usage telemetry log (docs/features/telemetry.md). */
   telemetry: boolean;
   /** User names in that log, as written; without this right a reader sees a stable stand-in for each name. */
   usernames: boolean;
@@ -443,3 +566,16 @@ export function contextFor(map: DeploymentContext, at: { board?: string | null; 
   for (const field of CONTEXT_FIELDS) out[field] = keys.map((k) => map[k]?.[field]).find((v): v is string => typeof v === "string") ?? null;
   return out;
 }
+
+export * from "./pack-rules";
+export * from "./personal";
+export * from "./access";
+export * from "./surface";
+export * from "./board-scope";
+export * from "./tabs";
+export * from "./pack-layer";
+export * from "./query-safety";
+export * from "./runtime-config";
+export * from "./query-checks";
+export * from "./boundary";
+export * from "./limits";

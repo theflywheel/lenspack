@@ -62,6 +62,11 @@ export type AnswerCard = {
   sql: boolean;
   /** The viewer's dashboard filters when they asked: part of the turn's context. */
   selections?: AnswerSelection[];
+  /**
+   * How many of the viewer's dashboard filters were on fields the assistant does not use (left out of the pack, or
+   * kept from this viewer), so the answer was not narrowed by them. Their fields and values are never on the card.
+   */
+  unusedSelections?: number;
   checks?: AnswerCheck[];
 };
 
@@ -144,6 +149,8 @@ export type AnswerContext = AnswerView & {
   pack: Pack;
   /** The source's kind, for per-dialect definitions. */
   dialect?: string;
+  /** The assistant's name in the card's words (the deployment's brand): "Lenspack" by default. */
+  assistant?: string;
 };
 
 /** One data call, explained. */
@@ -164,9 +171,9 @@ export function answerCall(e: DataCall, o: AnswerContext): AnswerCall {
   const computed = measured(query) && !!query.compute;
   const statements = e.sources.slice(0, ANSWER_LIMITS.statements).map(statementOf);
   const after = computed
-    ? "The steps that start with “Then” ran in Lenspack, on the numbers the statement returned, not in the database."
+    ? `The steps that start with “Then” ran in ${o.assistant ?? "Lenspack"}, on the numbers the statement returned, not in the database.`
     : e.sources.length > 1
-      ? "Lenspack put these statements' answers together into the rows below."
+      ? `${o.assistant ?? "Lenspack"} put these statements' answers together into the rows below.`
       : undefined;
   return {
     tool: "query",
@@ -224,7 +231,7 @@ export function selectionsOf(selections: Record<string, string> | undefined, pac
  * One turn's answer card, gathered as its tools run: onData for boardTools; check() for a check
  * on the reply, which reads the full results from calls(); record() when the turn ends.
  */
-export function answerCard(o: AnswerContext & { selections?: Record<string, string> }) {
+export function answerCard(o: AnswerContext & { selections?: Record<string, string>; unusedSelections?: number }) {
   const seen: DataCall[] = [];
   const calls: AnswerCall[] = [];
   const checks: AnswerCheck[] = [];
@@ -242,7 +249,7 @@ export function answerCard(o: AnswerContext & { selections?: Record<string, stri
     record(): AnswerCard | null {
       if (!calls.length) return null;
       const selections = selectionsOf(o.selections, o.pack, seen);
-      return boundCard({ calls, sql: o.sql, ...(selections.length ? { selections } : {}), ...(checks.length ? { checks } : {}) });
+      return boundCard({ calls, sql: o.sql, ...(selections.length ? { selections } : {}), ...(o.unusedSelections ? { unusedSelections: o.unusedSelections } : {}), ...(checks.length ? { checks } : {}) });
     },
   };
 }

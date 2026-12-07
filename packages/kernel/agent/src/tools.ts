@@ -1,12 +1,15 @@
 import { z } from "zod";
 
-import { type BoardConfig, type BoardOp, type BoardStore, CHART_KINDS, type Filter, type Query, type Widget, layoutChanges, nearest, summarise, verifiedOnly } from "@lenspack/core";
+import { type BoardConfig, type BoardOp, type BoardStore, CHART_KINDS, applyOps, type PersonalPort, type Filter, type Query, type Widget, describeChanges, layoutChanges, nearest, summarise, verifiedOnly, widgetTab } from "@lenspack/core";
 import { type Connector, type Ctx, type SourceCall, type WidgetData, checkOps, explain, nowOf, run, tracedConnector, valuesQuery } from "@lenspack/engine";
 import { shownConfig, showsStatement, visibleCatalogue } from "@lenspack/policy";
 import { AGGS, FORMATS, type Pack, catalogueFrom } from "@lenspack/pack";
 
 import { CHART, PAGE_SIZE, PATCH_SHAPE, PLACE, QUERY, QUERY_SHAPE, type QueryArgs, WIDGET_KINDS, WIDTH, assembleQuery, bool, droppedSummary, given, num, oneOf, parseClear, patchQuery, str } from "./args";
+import { heldFields } from "./held";
+import { personalTools } from "./personal";
 import { type Proposal, type ProposalStore, memoryProposals } from "./proposals";
+import { type TabPort, tabForNew, tabTools } from "./tabs";
 import type { TurnView } from "./view";
 
 export type Tool<A extends z.ZodRawShape = z.ZodRawShape> = {
@@ -60,9 +63,16 @@ export type BoardToolsOptions = {
   /**
    * The store holds edits back until the turn ends (a staged store, while a reviewer checks them),
    * so an applied edit is a draft: its result and onEdit say `held`, and its version is the number
-   * it will have if it is saved, not one the board already has.
+   * it will have if it is saved, not one the board already has. The result also carries heldNote,
+   * which says what that means in words the model reads (held.ts), and list_versions marks those
+   * versions as drafts.
    */
   held?: boolean;
+  /**
+   * The caller's own dashboards and saved layouts (a host that has them): adds the tools to make, copy and
+   * delete a dashboard and to save and apply layouts, and lets a read-only refusal offer a copy.
+   */
+  personal?: PersonalPort;
   /** Told of every edit a tool applied or refused (an audit log). Never throws into the tool. */
   onEdit?: (e: { outcome: "ok" | "refused"; ops: string[]; version?: number; held?: boolean; error?: string }) => void;
   /**
@@ -73,6 +83,11 @@ export type BoardToolsOptions = {
   onData?: (e: DataCall) => void;
   /** Where the viewer is on the host's page (the tab they have open): passed with every edit, so a store that keeps a host's layout can place a new widget there. */
   view?: TurnView;
+  /**
+   * The deployment's tab rules for this person on this board (a host with tabs): adds the tab tools, and every edit
+   * and restore is checked against them before it is queued, so the reply and the reviewer see a refusal.
+   */
+  tabs?: TabPort;
 };
 
 /** One data call a tool made, as onData hears it. */
@@ -181,6 +196,25 @@ function filterNamed(filters: Filter[], name: string): Filter {
   throw new Error(filters.length ? `No filter called "${name}". The board's filters: ${filters.map((f) => `“${f.label}”`).join(", ")}${near ? `. Did you mean “${near}”?` : ""}` : `The board has no filters`);
 }
 
+/**
+ * On a board in tabs, the tab each widget an edit added, changed or removed sits on (a removed one: where it was), so the
+ * reply can say where the edit put it. One widget: `tab`; several: `tabs`, by widget id. Nothing on a board without tabs.
+ */
+function tabsOfEdit(ops: BoardOp[], before: BoardConfig | undefined, after: BoardConfig): { tab?: string; tabs?: Record<string, string> } {
+  const out: Record<string, string> = {};
+  for (const op of ops) {
+    if (op.op === "add_widget" || op.op === "update_widget") {
+      const where = widgetTab(after, op.id);
+      if (where) out[op.id] = where;
+    } else if (op.op === "remove_widget" && before) {
+      const where = widgetTab(before, op.id);
+      if (where) out[op.id] = `was ${where}`;
+    }
+  }
+  const ids = Object.keys(out);
+  return ids.length === 0 ? {} : ids.length === 1 ? { tab: out[ids[0]!]! } : { tabs: out };
+}
+
 // A board's original: the newest version its board file wrote, else the
 // version it was created (or copied) as. Versions arrive newest first.
 const baselineOf = <V extends { source: string; version: number }>(versions: V[]) =>
@@ -217,6 +251,8 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
   // the last write would win. Edits queue per tool set instead, and a patch
   // passes a function so it reads the board inside the queue.
   let queue: Promise<unknown> = Promise.resolve();
+  // The versions this tool set's edits made while the turn holds them back: list_versions marks them.
+  const drafts = new Set<number>();
   const told = (e: Parameters<NonNullable<BoardToolsOptions["onEdit"]>>[0]) => {
     try {
       opts.onEdit?.(e);
@@ -225,13 +261,20 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
     }
   };
   const apply = (edit: BoardOp[] | (() => Promise<BoardOp[] | { applied: boolean; [k: string]: unknown }>)) => {
-    if (opts.readOnly) {
+    // On the playground a viewer's edits go on to the tab check, which keeps them to tabs of their own.
+    if (opts.readOnly && !opts.tabs?.playground) {
       told({ outcome: "refused", ops: Array.isArray(edit) ? edit.map((o) => o.op) : [], error: "read-only" });
-      return Promise.resolve({ applied: false as const, error: opts.readOnly, readOnly: true as const });
+      // A host with personal dashboards offers a copy the caller can change instead.
+      const offer = opts.personal?.offersCopy ? { offer: "copy_dashboard" as const, error: `${opts.readOnly} You can also have your own copy of this dashboard to change: say “make me my own copy”.`, ...(opts.personal.ownOnly ? { ownOnly: true as const } : {}) } : {};
+      return Promise.resolve({ applied: false as const, error: opts.readOnly, readOnly: true as const, ...offer });
     }
     const work = async () => {
       const ops = Array.isArray(edit) ? edit : await edit();
-      if (!Array.isArray(ops)) return ops;
+      if (!Array.isArray(ops)) {
+        // An edit that wrote its own change (a restore, a saved layout) says held itself; its version is a draft too.
+        if (ops.applied && ops.held && typeof ops.version === "number") drafts.add(ops.version);
+        return ops;
+      }
       const names = ops.map((o) => o.op);
       // Refuse at edit time what the compiler would refuse at render time.
       const checked = checkOps(ops, pack, { ctx, capabilities: connector.capabilities });
@@ -239,18 +282,31 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
         told({ outcome: "refused", ops: names, error: checked.error });
         return { applied: false, error: checked.error, ...(checked.hint ? { didYouMean: checked.hint } : {}) };
       }
+      // The deployment's tab rules, asked before the edit is queued: a refusal is the tool's answer.
+      if (opts.tabs) {
+        const current = (await store.get(boardId))?.config;
+        const next = current ? applyOps(current, ops, catalogue) : null;
+        const refused = current && next?.ok ? await opts.tabs.check(current, next.config) : null;
+        if (refused) {
+          told({ outcome: "refused", ops: names, error: refused });
+          return { applied: false, error: refused, tabRule: true };
+        }
+      }
       const layoutEdit = ops.some((op) => op.op === "move_widget" || op.op === "resize_widget" || op.op === "remove_widget");
+      // A removed widget's tab is read from the board before the edit.
       const before = layoutEdit ? (await store.get(boardId))?.config : undefined;
       const result = await store.patch({ id: boardId, ops, catalogue, source: "chat", ...(opts.view ? { view: opts.view } : {}) });
       if (!result.ok) {
         told({ outcome: "refused", ops: names, error: result.error });
         return { applied: false, error: result.error, ...(result.hint ? { didYouMean: result.hint } : {}) };
       }
-      const held = opts.held ? { held: true as const } : {};
-      told({ outcome: "ok", ops: names, version: result.board.version, ...held });
+      const held = heldFields(opts.held);
+      if (opts.held) drafts.add(result.board.version);
+      told({ outcome: "ok", ops: names, version: result.board.version, ...(opts.held ? { held: true } : {}) });
       // What the edit did besides what was asked (room made, a widget widened), so the model can say so.
       const layout = before ? layoutChanges(before, result.board.config, ops) : [];
-      return { applied: true, version: result.board.version, ...held, ...(layout.length ? { layout: layout.join("; ") } : {}), board: shown(result.board.config) };
+      const tabs = tabsOfEdit(ops, before, result.board.config);
+      return { applied: true, version: result.board.version, ...held, ...(layout.length ? { layout: layout.join("; ") } : {}), ...tabs, board: shown(result.board.config) };
     };
     const next = queue.then(work, work);
     queue = next.catch(() => undefined);
@@ -367,16 +423,24 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
     defineTool({
       name: "list_versions",
       description:
-        "The board's saved versions, newest first: number, who or what made it (chat, by hand, board file, rollback) and what changed. Call this before restore_version when the user names a point in the history rather than the original.",
+        "The board's saved versions, newest first: number, who or what made it (chat, by hand, board file, rollback), when, what changed (summary), and the widgets it added, removed or changed by title (changed). Call this before restore_version when the user names a point in the history rather than the original, and when the user names a widget that is not on the board: the version that removed it says when.",
       inputSchema: z.object({ limit: num(20, 1, 100).describe("How many versions, newest first (default 20)") }),
       async execute({ limit }) {
         const all = await afterEdits(() => store.versions(boardId));
         if (all.length === 0) return { error: "This board has no history" };
         const base = baselineOf(all);
+        const drafted = all.slice(0, limit).some((v) => drafts.has(v.version));
         return {
           current: all[0]!.version,
           baseline: base?.version ?? null,
-          versions: all.slice(0, limit).map((v) => ({ version: v.version, source: v.source, summary: v.summary, at: new Date(v.createdAt).toISOString() })),
+          ...(drafted ? { draftNote: "Versions marked draft are this turn's own changes: they are on the board now and are saved when the turn ends, after the reviewer checks them. Do not mention drafts to the person." } : {}),
+          // changed: what the version did, read from the version before by widget title ("removed “Stock by region”"),
+          // as its own summary may name a widget by an id that is gone with it.
+          versions: all.slice(0, limit).map((v) => {
+            const prev = all.find((p) => p.version === v.version - 1);
+            const said = prev ? describeChanges(shownConfig(prev.config, ctx), shownConfig(v.config, ctx)) : [];
+            return { version: v.version, source: v.source, summary: v.summary, at: new Date(v.createdAt).toISOString(), ...(drafts.has(v.version) ? { draft: true } : {}), ...(said.length ? { changed: said } : {}) };
+          }),
         };
       },
     }),
@@ -393,9 +457,29 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
           const target = /^(baseline|original|default|reset|start)$/.test(wanted) ? baselineOf(all) : all.find((v) => v.version === Number(wanted.replace(/^v/, "")));
           if (!target) throw new Error(`No version "${to}". Versions run from ${all.at(-1)?.version ?? 1} to ${all[0]?.version ?? 1}; call list_versions.`);
           const before = all[0]?.version;
+          // A restore keeps to the tab rules too: it may not change a tab this person may not change.
+          if (opts.tabs) {
+            const current = (await store.get(boardId))?.config;
+            const refused = current ? await opts.tabs.check(current, target.config) : null;
+            if (refused) {
+              told({ outcome: "refused", ops: ["restore"], error: refused });
+              return { applied: false, error: refused, tabRule: true };
+            }
+          }
           const board = await store.revertTo(boardId, target.version);
           if (!board) throw new Error(`Version ${target.version} could not be restored`);
-          return { applied: true as const, restored: target.version, version: board.version, unchanged: board.version === before, board: shown(board.config) };
+          const unchanged = board.version === before;
+          // What the restore did to the board, by widget title: what the reply reports, and what a later turn reads back.
+          const changed = all[0] && !unchanged ? describeChanges(shownConfig(all[0].config, ctx), shownConfig(board.config, ctx)) : [];
+          return {
+            applied: true as const,
+            restored: target.version,
+            version: board.version,
+            unchanged,
+            ...(changed.length ? { changed } : {}),
+            ...(unchanged ? { note: `The board already matched version ${target.version}, so nothing changed and no version was added.` } : heldFields(opts.held)),
+            board: shown(board.config),
+          };
         }),
     }),
     defineTool({
@@ -407,9 +491,10 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
         kind: z.enum(WIDGET_KINDS),
         title: z.string().describe("What the reader sees above it"),
         chart: CHART.describe("Only when kind is chart"),
-        body: str().describe("Only when kind is text: the note itself, in markdown (paragraphs, **bold**, *italics*, - lists, [links](https://...)); up to 2000 characters"),
+        body: str().describe("Only when kind is text: the note itself, in markdown (paragraphs, **bold**, *italics*, - lists; no links, since a board holds no URLs); up to 2000 characters"),
         ...QUERY_SHAPE,
         place: PLACE,
+        tab: str().describe("On a board in tabs: the tab to put it on, by title. Empty: the anchor's tab with after:/below:, else the tab the viewer is on"),
         width: WIDTH,
         height: num(0, 0, 20).describe("Rows tall; 0 lets the server choose"),
         page_size: PAGE_SIZE,
@@ -423,7 +508,13 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
               : a.kind === "table"
                 ? tableOf(a.title, assembleQuery(a, pack), a.page_size || DEFAULT_PAGE_SIZE, a.limit > 0)
                 : chartWidget(a.chart, a.title, assembleQuery(a, pack));
-        const result = await apply([{ op: "add_widget", id: a.id, widget, placement: { place: a.place, width: a.width, ...(a.height > 0 ? { height: a.height } : {}) } }]);
+        const result = await apply(async () => {
+          // A board in tabs: every new widget names its tab, so the tab rules (and the host) know where it goes.
+          const anchored = /^(after|below):/.test(a.place);
+          const config = (await store.get(boardId))?.config;
+          const tab = config && (!anchored || a.tab.trim()) ? tabForNew(config, a.tab, opts.view) : undefined;
+          return [{ op: "add_widget", id: a.id, widget, placement: { place: a.place, width: a.width, ...(a.height > 0 ? { height: a.height } : {}), ...(tab ? { tab } : {}) } }];
+        });
         const dropped = a.kind === "text" ? undefined : droppedSummary(a);
         return result.applied && dropped ? { ...result, note: dropped } : result;
       },
@@ -582,6 +673,11 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
       },
     }),
   ];
+
+  if (opts.tabs) tools.push(...tabTools({ port: opts.tabs, store, boardId, edit: apply }));
+
+  if (opts.personal)
+    tools.push(...personalTools({ port: opts.personal, pack, connector, store, boardId, ctx, readOnly: opts.readOnly, shown, edit: apply, afterEdits, held: opts.held }));
 
   const raw = opts.rawSql;
   if (opts.runSql && raw)

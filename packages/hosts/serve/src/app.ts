@@ -3,21 +3,23 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { type ModelMessage, type ToolSet, type UIMessage, type UIMessageChunk, type UIMessageStreamWriter, convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, stepCountIs, streamText } from "ai";
 
-import { type BoardConfig, type BoardOp, type BoardStore, type Catalogue, NOT_SHARED, type Ownership, type Sharing, applyOps, boardConfigSchema, changesSince, describeChanges, emptyBoard, opSchema, querySchema, stagedStore, summarise } from "@lenspack/core";
-import { type Connector, type Ctx, ResolveError, checkOps, dimensionValues, emptyQueryMeter, explain, meteredConnector, resolveBoard, widgetPage } from "@lenspack/engine";
-import { type AnswerCard, type Asker, type ProposalStore, type Reuse, type ReuseTurn, type TurnDefinitions, type Telemetry, type TurnCapture, type TurnGate, answerCard, boardTools, clarifyOf, clarifyTool, definitionsKey, localTurnGate, looksLikeEdit, quickReplyOf, selectionsFrom, tabsText, toVercelAI, viewFrom } from "@lenspack/agent";
-import { type Principal, accessNote, answerView, boardRights, decide, otherTenant, principalOf, sameUser, sharingShown, shownConfig, showsStatement } from "@lenspack/policy";
+import { type BoardConfig, type BoardOp, type BoardStore, type Catalogue, NOT_SHARED, type Ownership, type Sharing, type PersonalPort, type WriteCheck, RefusedWrite, applyOps, guardedStore, boardConfigSchema, changesSince, describeChanges, emptyBoard, opSchema, querySchema, recentRemovals, stagedStore, summarise } from "@lenspack/core";
+import { type Connector, type Ctx, type Notice, ResolveError, budgetedConnector, checkOps, dimensionValues, emptyQueryMeter, explain, meteredConnector, resolveBoard, widgetPage } from "@lenspack/engine";
+import { type AnswerCard, type Asker, type DataCall, type ProposalStore, type Reuse, type ReuseBase, type ReuseTurn, type TurnDefinitions, type Telemetry, type TurnCapture, type TurnGate, type TurnLog, type TurnResult, type TabPort, answerCard, boardTools, clarifyOf, clarifyTool, definitionsKey, earlierRepliesText, localTurnGate, looksLikeEdit, memoryTurnLog, messageLanguage, queriedLines, quickReplyOf, selectionsFrom, tabsText, toVercelAI, unconnectedText, turnKeyOf, viewFrom, widgetChanges } from "@lenspack/agent";
+import { NOT_TURNED_ON_MESSAGE, type Principal, accessNote, adminRights, answerView, boardRights, decide, limitLanguage, limitMessage, mayUse, offeredModels, otherTenant, principalOf, sameUser, sharingShown, shownConfig, showsStatement, viewerSelections } from "@lenspack/policy";
 import { type Pack, catalogueFrom } from "@lenspack/pack";
 
 import type { Audit } from "./audit";
 import { type Access, type AuthAdapter, NO_RIGHTS, type PackRule, type Rights, withRights } from "./auth";
+import type { LimitCounter, LimitPlace } from "./limits";
 import { BodyTooLarge, escapeHtml, json, readBody, readJson as read, scriptJson, serveStatic } from "./http";
 import { type Provider, effortFor, publicView, shapeCall, stopOnRepeatedRefusals } from "./llm";
-import { type Budget, type CallRecord, type UsageLedger, type UsageSink, budgetReport, overBudget, recordCall, turnCost, turnSummary, usageLedger, withMeter } from "./metering";
-import { type LanguagePolicy, catalogueText, systemParts } from "./prompt";
+import { type Budget, type CallRecord, type UsageLedger, type UsageSink, overBudget, recordCall, turnCost, turnSummary, usageLedger, usageReport, withMeter } from "./metering";
+import { type Brand, DEFAULT_BRAND_NAME } from "./brand";
+import { type LanguagePolicy, catalogueText, promptVersionFor, systemParts } from "./prompt";
 import { waitForTurn, withRetryWindow } from "./queue";
 import { keepReplyScripts, replyScripts, userTexts } from "./reply-script";
-import { PROMPT_VERSION, prewarmTurns, savedChunks, smallModel } from "./reuse";
+import { prewarmTurns, savedChunks, smallModel } from "./reuse";
 import { type Finding, ROLLBACK_PROMPT, type Review, fixPrompt, isEditResult, materialFindings, refusalsFrom, reviewTurn, rolledBackLine, unavailable, wantsReview } from "./review";
 import { LANGUAGE, type SpeechOptions, SpeechError, audioFormat, fitsLanguages, scriptOf, speechRecord, transcribe } from "./speech";
 import type { AudioStore } from "./audio";
@@ -49,6 +51,12 @@ export type Host = {
   catalogue?: Catalogue;
   /** Who may open the pack and what of it they see (lenspack.yaml packs[].access). */
   access?: PackRule[];
+  /**
+   * Keys the source can't answer right now, and why (read on every request): a query naming one is refused with the
+   * notice, which a board draws in place of the widget and the chat passes on. The usage pack's keys whose telemetry
+   * fields are switched off, for example.
+   */
+  unavailable?: () => ReadonlyMap<string, Notice> | undefined;
 };
 
 export type AppOptions = {
@@ -81,14 +89,24 @@ export type AppOptions = {
   rights?: Rights;
   /** How the UI presents itself (lenspack.yaml `ui:`), written into the page it is served in. */
   page?: { title?: string; home?: string; intro?: string };
-  /** How many of the latest user turns the chat model is sent, with the replies between them. Default 8. */
-  historyTurns?: number;
+  /** How many of the latest user turns the chat model is sent, with the replies between them. Default 8. Read per turn when a function. */
+  historyTurns?: number | (() => number);
   /** Where each chat turn's cost and each pack's queries are counted (GET /api/_usage), and the budget is checked. One is made if absent. */
   ledger?: UsageLedger;
   /** More sinks for the chat's model calls (the usage file). Process-wide sinks (addUsageSink) receive them anyway. */
   usageSinks?: UsageSink[];
-  /** Daily caps on priced chat spend; over one, chat answers 429 before any model call. */
-  budget?: Budget;
+  /** Daily caps on priced chat spend; over one, chat answers 429 before any model call. Read per turn when a function (an admin may change them). */
+  budget?: Budget | (() => Budget | undefined);
+  /**
+   * An admin's choice among the providers (PUT settings/models): the models offered, by name (null: all), which the
+   * chat menu lists and a turn may use, and the model each role uses over `roles`. Read per turn.
+   */
+  models?: { offered?: () => readonly string[] | null; roles?: () => { reviewer?: string; escalate?: string; router?: string } };
+  /**
+   * Per-person question limits (limits.ts, docs/features/limits.md): a daily quota and rolling windows. Over one, chat
+   * answers 429 with Retry-After before any model or data call. Absent, or with no limit set: no limits.
+   */
+  limits?: LimitCounter;
   /**
    * The chat model (a provider name) and effort to use when the client asks for none, read on
    * every turn so a settings page can change them on a running server. Unset, unknown or
@@ -116,15 +134,46 @@ export type AppOptions = {
   /** How many model turns run at once, and how many wait (@lenspack/agent TurnGate). Absent: a queue with the defaults (8 at a time). */
   queue?: TurnGate;
   /**
+   * The most queries one chat turn may send (query safety, docs/operating/query-safety.md), read at the start of each
+   * turn, and the words of the refusal past it. Absent: no limit.
+   */
+  queriesPerTurn?: () => { max: number; message: string };
+  /**
+   * What each chat turn did, under the key its client sent (@lenspack/agent turns.ts): a reply cut off on its way can
+   * be recovered (GET turn?key=), and asking again with the same key never runs the turn twice. Absent: kept in the process.
+   */
+  turns?: TurnLog;
+  /**
    * The review system's per-turn hooks (review/system.ts): the admin's definitions overlay merged into the pack,
    * its version, the clarify switch and the open-questions log. Absent, the pack is used as its file says.
    */
   definitions?: TurnDefinitions;
   /**
+   * The caller's own dashboards and saved layouts, for a host that keeps them (Superset): the chat's tools to
+   * make, copy and delete one and to save and apply layouts. Absent, or undefined for a request, the tools are not offered.
+   */
+  personal?: (req: IncomingMessage, turn: { user: string; pack: string; boardId: string; readOnly?: string }) => PersonalPort | undefined;
+  /**
+   * The deployment's tab rules for this person on this board (a host with tabs, policy's tabRights through it): the
+   * chat's tab tools, the check every chat edit passes before it is queued, and lines for the prompt. Absent, or
+   * undefined for a request: no tab tools, and edits are checked by nothing but the host's rights.
+   */
+  tabs?: (req: IncomingMessage, turn: { user: string; pack: string; boardId: string; readOnly?: string }) => Promise<TabPort | undefined>;
+  /**
+   * Asked before every write to a board by this caller, whatever starts it (the chat, the board API, a restore, a
+   * dragged layout): the host wires it to policy (the tab rules). Absent, or undefined for a request: nothing is asked.
+   */
+  boardGuard?: (req: IncomingMessage, who: Principal) => WriteCheck | undefined;
+  /**
    * What the deployment allows of the answer card ("How this was worked out"), read per turn: on
    * unless `on` is false; the statements shown unless `sql` is false. Policy only narrows it.
    */
   explain?: () => { on?: boolean; sql?: boolean } | undefined;
+  /**
+   * What the assistant is called (brand.ts), read per turn and per page: the name the prompt introduces it by, the
+   * answer card's and busy reply's words, and the bundled UI's page. Absent: Lenspack.
+   */
+  brand?: () => Brand;
 };
 
 /**
@@ -242,6 +291,19 @@ const usable = <P extends Pickable>(providers: P[], name: string | null | undefi
 /** The board's filter selections in a query string: ?f_<field>=<value>. */
 const selectionsOf = (url: URL) => Object.fromEntries([...url.searchParams].filter(([k]) => k.startsWith("f_")).map(([k, v]) => [k.slice(2), v]));
 
+/**
+ * The answer to a question asked again under the same key (turns.ts): what the first asking did, as a data part, and
+ * its reply's words, with no model call. The client says the change was made instead of making it again.
+ */
+const recoveredStream = (outcome: TurnResult | undefined) =>
+  createUIMessageStream({
+    execute: ({ writer }) => {
+      writer.write({ type: "data-recovered", data: outcome ?? { state: "gone" } });
+      if (outcome?.reply) writeText(writer, `reply-${randomUUID()}`, outcome.reply);
+      writer.write({ type: "finish" });
+    },
+  });
+
 /** A whole text part, for a reply the server writes itself. */
 const writeText = (writer: UIMessageStreamWriter, id: string, text: string) => {
   writer.write({ type: "text-start", id });
@@ -318,7 +380,7 @@ export function pickEffort(p: Pickable, asked: string | null | undefined, fallba
 /** Who a request is under these options, rights settled: the sign-in adapter with the rights above it, or the access hook. */
 export function accessOf(opts: Pick<AppOptions, "auth" | "access" | "rights">): ((req: IncomingMessage) => Promise<Principal | null>) | undefined {
   if (opts.auth && opts.access) throw new Error("createApp takes auth or access, not both");
-  if (opts.auth) return withRights(opts.auth, opts.rights ?? NO_RIGHTS);
+  if (opts.auth) return withRights(opts.auth, opts.rights ?? opts.auth.rights ?? NO_RIGHTS);
   const hook = opts.access;
   return hook && (async (req) => {
     const id = await hook(req);
@@ -331,11 +393,30 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
   const signOutUrl = opts.auth?.signOutUrl ?? opts.signOutUrl;
   const ledger = opts.ledger ?? usageLedger();
   // Every query a pack runs, from a board load or a chat tool, is counted against it.
-  const byName = new Map(hosts.map((h) => [h.name, { ...h, connector: meteredConnector(h.connector, ledger.queriesOf(h.name)), catalogue: h.catalogue ?? catalogueFrom(h.pack) }]));
+  const entry = (h: Host) => ({ ...h, connector: meteredConnector(h.connector, ledger.queriesOf(h.name)), catalogue: h.catalogue ?? catalogueFrom(h.pack) });
+  const byName = new Map(hosts.map((h) => [h.name, entry(h)]));
+  // The hosts as they are now: setHost replaces one here and in byName, never in place, so a turn already running keeps
+  // the host it started with.
+  const live = [...hosts];
   const providers = opts.providers ?? [];
+  // The models a turn may use (an admin's choice, else all), the roles over the deployment's, and the budget, read per turn.
+  const offered = () => offeredModels(providers, opts.models?.offered?.());
+  const rolesNow = () => ({ ...opts.roles, ...opts.models?.roles?.() });
+  const budgetNow = () => (typeof opts.budget === "function" ? opts.budget() : opts.budget);
   const queue = opts.queue ?? localTurnGate();
+  const turnLog = opts.turns ?? memoryTurnLog();
   // Saved answers refreshed on a schedule or when data changes run as their askers, from these hosts (reuse/index.ts).
-  opts.reuse?.attach(prewarmTurns({ hosts, providers, router: opts.roles?.router, rules: () => opts.language?.(), sinks: [ledger, ...(opts.usageSinks ?? [])] }), hosts.find((x) => x.pack.timeZone)?.pack.timeZone);
+  opts.reuse?.attach(prewarmTurns({ hosts: live, providers, router: opts.roles?.router, rules: () => opts.language?.(), promptVersion: () => promptVersionFor(opts.brand?.().name), sinks: [ledger, ...(opts.usageSinks ?? [])] }), hosts.find((x) => x.pack.timeZone)?.pack.timeZone);
+  // What every saved answer of a pack shares on this deployment (the kernel's ReuseBase): the pack as hosted, before any
+  // caller's access narrows it, its definitions, the prompt version, the language rules and the pack's own row scope.
+  const reuseBase = async (h: Host): Promise<ReuseBase> => ({ pack: h.pack, definitions: await definitionsVersion(opts.definitions, h.name, h.pack), promptVersion: promptVersionFor(opts.brand?.().name), rules: opts.language?.(), scope: h.ctx.scope ?? [] });
+  // At start, saved answers that can no longer be served (an earlier prompt, pack, scope or definitions) are dropped.
+  if (opts.reuse) {
+    const r = opts.reuse;
+    void Promise.all(hosts.map(async (h) => [h.name, await reuseBase(h)] as const))
+      .then((bases) => r.prune(Object.fromEntries(bases)))
+      .catch((e) => opts.log?.(`reuse: could not drop stale saved answers: ${e instanceof Error ? e.message : String(e)}`));
+  }
   // Transcriptions waiting for the turn they were spoken for: POST /_stt answers with a clip id, and
   // the chat request that sends the text names it, so the turn's cost includes the clip. The cost is
   // the server's own record, never a figure from the browser; a clip is claimed once, by its speaker.
@@ -396,7 +477,23 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
   // What the client needs to show the mic; null when speech is off.
   const speechInfo = () => (opts.speech?.apiKey ? { maxSeconds: opts.speech.maxSeconds ?? 60 } : null);
 
-  return async function handle(req: IncomingMessage, res: ServerResponse) {
+  /**
+   * A new pack for a hosted pack name (an admin's change to the pack while the server runs): the board API, the chat and
+   * refreshes of saved answers use it from the next request on, and turns already running finish on the one they began
+   * with. Saved answers kept under the old pack are dropped, as at start (their key holds the pack's hash, so none is
+   * served meanwhile).
+   */
+  async function setHost(name: string, next: Pick<Host, "pack" | "packYaml" | "connector"> & Partial<Pick<Host, "ctx">> & { catalogue?: Catalogue }) {
+    const i = live.findIndex((h) => h.name === name);
+    if (i < 0) throw new Error(`no pack ${name}`);
+    const host: Host = { ...live[i]!, ...next, catalogue: next.catalogue };
+    live[i] = host;
+    byName.set(name, entry(host));
+    if (opts.reuse) await opts.reuse.prune({ [name]: await reuseBase(host) }).catch((e) => opts.log?.(`reuse: could not drop stale saved answers: ${e instanceof Error ? e.message : String(e)}`));
+  }
+
+  return Object.assign(handle, { setHost });
+  async function handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? "/", "http://x");
     const { api, pack: packName, board: boardId, action } = apiRoute(req.url);
     try {
@@ -408,7 +505,9 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
           res.writeHead(302, { location: opts.auth.signInPath(url), "cache-control": "no-store" });
           return res.end();
         }
-        const page = opts.page;
+        // The assistant's name goes in only when the deployment renamed it, so a page reads as before otherwise.
+        const named = opts.brand?.();
+        const page = named && named.name !== DEFAULT_BRAND_NAME ? { ...opts.page, assistant: named.name } : opts.page;
         // The page reads window.__lenspackUi before anything else runs.
         return serveStatic(opts.ui, url.pathname, res, page && ((html) => {
           html = html.replace("<head>", `<head><script>window.__lenspackUi=${scriptJson(page)}</script>`);
@@ -417,6 +516,8 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
       }
       const who = access ? await access(req) : OPEN;
       if (!who) return json(res, 401, { error: "sign in to use this API" });
+      // The deployment's users rule (policy): left out, no board, data or chat, whatever the route.
+      if (!mayUse(who)) return json(res, 403, { error: NOT_TURNED_ON_MESSAGE, code: "not-turned-on" });
       // Who telemetry says asked: the role names the host signed (Superset's own), else the sign-in's.
       const asker: Asker = { user: who.user, tenant: who.tenant, roles: opts.telemetryRoles?.(req) ?? who.roles };
       // What of a pack the caller may use; null: they may not open it. An open server has one local user, who sees everything.
@@ -434,13 +535,13 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
         );
         // Absent on an open server: there is no one to name.
         const me = access ? { user: who.user, edit: who.edit, maintain: !!who.maintain, usage: who.usage, ...(signOutUrl ? { signOut: signOutUrl } : {}) } : undefined;
-        return json(res, 200, { examples: list, chat: providers.length > 0, models: providers.map(publicView), speech: speechInfo(), ...(me ? { me } : {}) });
+        return json(res, 200, { examples: list, chat: offered().length > 0, models: offered().map(publicView), speech: speechInfo(), ...(me ? { me } : {}) });
       }
       // What chat has cost since the server started: for those given the usage right (maintainers, unless said otherwise), as it names every user.
       if (packName === "_usage" && req.method === "GET") {
         if (!who.usage) return json(res, 403, { error: "usage is not shown to you" });
-        // The caps go with it, so whoever watches spend sees how near they are.
-        return json(res, 200, { ...ledger.report(), ...(opts.budget ? { budget: budgetReport(ledger, opts.budget) } : {}) });
+        // The caps go with it, so whoever watches spend sees how near they are, and who is at a per-person limit or was refused today.
+        return json(res, 200, usageReport(ledger, budgetNow(), opts.limits));
       }
       // The names an owner may share a board with: whoever has used a pack the caller opens, in their tenant, and
       // whoever owns a board there. Editors only, as it names people; any other name may be typed as well.
@@ -471,7 +572,7 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
         // Recordings are kept and this user has not acknowledged the notice yet: nothing is recorded until they do.
         const notice = await opts.audio?.consentNeeded(who.user);
         if (notice) return json(res, 403, { error: "consent_required", notice });
-        const over = overBudget(ledger, opts.budget, who.user);
+        const over = overBudget(ledger, budgetNow(), who.user);
         if (over) return json(res, 429, { error: over });
         const language = url.searchParams.get("language") || undefined;
         const pack = url.searchParams.get("pack") || undefined;
@@ -550,7 +651,10 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
         const r = await opts.telemetry.event(asker, body as Record<string, unknown>);
         return r.ok ? json(res, 202, { ok: true, recorded: r.recorded }) : json(res, r.status, { error: r.error });
       }
-      const h = byName.get(packName);
+      const host = byName.get(packName);
+      // Every write this request makes goes through the host's guard (the deployment's tab rules), the chat's included.
+      const guard = host ? opts.boardGuard?.(req, who) : undefined;
+      const h = host && guard ? { ...host, store: guardedStore(host.store, guard) } : host;
       // On a board, what the host lets the caller read there only (a Superset dashboard role) is read there too.
       const d = h ? decide(who, h.pack, { name: h.name, rules: access ? h.access : undefined, host: h.ctx, board: boardId }) : null;
       // Another tenant's pack is refused outright, not hidden, when nothing else keeps it from the caller.
@@ -567,7 +671,8 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
       // A board as the caller is sent it: who else it is shared with is its owner's to know.
       const told = <B extends Parameters<typeof shown>[0] & Ownership>(b: B) => sharingShown(who, shown(b));
       // The decided scope narrows every query; hidden keys are refused in resolution, on every path.
-      const ctx = d.ctx;
+      const gone = h.unavailable?.();
+      const ctx = gone?.size ? { ...d.ctx, unavailable: gone } : d.ctx;
       const run = { pack: h.pack, connector: h.connector, ctx };
       // The host keeps every measure from the caller: said up front (the chat panel shows it before anything is asked).
       const notice = d.notice ? { accessNotice: d.notice } : {};
@@ -619,9 +724,10 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
         audit({ user: who.user, pack: packName, board: copy.id, action: "copy", outcome: "ok", detail: `from ${boardId}` });
         return json(res, 200, { id: copy.id, version: copy.version });
       }
-      if (writes && !rights.edit && !readOnlyChat) {
-        audit({ user: who.user, pack: packName, board: boardId, action: `${req.method} ${action ?? ""}`.trim(), outcome: "denied", detail: board.owner ? "owner" : "pack board" });
-        return json(res, 403, { error: board.owner ? `This board is ${board.owner}'s: save a copy to change it` : "This is the pack's own board: save a copy to change it" });
+      // A board policy makes read-only for a stated reason (the edit scope) may still be asked about in the chat.
+      if (writes && !rights.edit && !readOnlyChat && !(rights.readOnly && req.method === "POST" && action === "chat")) {
+        audit({ user: who.user, pack: packName, board: boardId, action: `${req.method} ${action ?? ""}`.trim(), outcome: "denied", detail: rights.readOnly ? "edit scope" : board.owner ? "owner" : "pack board" });
+        return json(res, 403, { error: rights.readOnly ?? (board.owner ? `This board is ${board.owner}'s: save a copy to change it` : "This is the pack's own board: save a copy to change it") });
       }
       if (req.method === "DELETE" && !action) {
         if (!board.owner) return json(res, 403, { error: "The pack's own boards come from its board files and are not deleted here" });
@@ -662,6 +768,13 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
           return json(res, 200, { suggestions: (await opts.reuse?.suggestions({ board: boardId, pack: h.name, scope: ctx, lang: url.searchParams.get("lang") })) ?? [] });
         case "GET versions":
           return json(res, 200, (await h.store.versions(boardId)).map(shown));
+        // What a chat turn did, by the key its client sent, with the board's version now: how the chat finds out whether
+        // a turn whose reply was cut off changed the board. Only the asker's own turns on this board are found.
+        case "GET turn": {
+          const key = turnKeyOf(url.searchParams.get("key"));
+          const turn = key ? turnLog.get({ user: who.user, board: boardId, key }) : undefined;
+          return json(res, turn ? 200 : 404, { version: board.version, ...(turn ? { turn } : { error: "no such turn" }) });
+        }
         case "POST ops": {
           const body = (await read(req)) as { ops: unknown[]; view?: unknown };
           const ops = body.ops.map((o) => opSchema.parse(o)) as BoardOp[];
@@ -710,20 +823,32 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
             return json(res, 403, { error: d.notice });
           }
           audit({ user: who.user, pack: packName, board: boardId, action: "chat", outcome: "ok" });
-          return chat(req, res, url, { ...h, pack: d.pack(), catalogue, ctx }, shown(board).config, board.version, boardId, who.user, rights.edit ? undefined : who.readOnly, asker);
+          {
+            // A question let through the per-person limits holds a place in today's quota until the turn says whether it
+            // reached the model; any way out before that (a saved answer, a full queue, an error) gives the place back.
+            const held: { place?: LimitPlace } = {};
+            try {
+              return await chat(req, res, url, { ...h, pack: d.pack(), catalogue, ctx }, shown(board).config, board.version, boardId, who.user, rights.edit ? undefined : (rights.readOnly ?? who.readOnly), asker, { admin: adminRights(who).administer, held });
+            } finally {
+              held.place?.release();
+            }
+          }
       }
       return json(res, 404, { error: "not found" });
     } catch (e) {
-      return json(res, 500, { error: e instanceof Error ? e.message : String(e) });
+      // A write the host's guard refuses (the tab rules) is a refusal, not a failure.
+      return json(res, e instanceof RefusedWrite ? 403 : 500, { error: e instanceof Error ? e.message : String(e) });
     }
   };
 
   // Everything the chat model and the reviewer read of the board is as the caller is shown it (shownConfig, from h.ctx):
   // the prompt, the summaries before and after, and the tools' results.
-  async function chat(req: IncomingMessage, res: ServerResponse, url: URL, h: Host & { catalogue: Catalogue }, config: BoardConfig, startVersion: number, boardId: string, user: string, readOnly?: string, asker: Asker = { user, roles: [] }) {
+  async function chat(req: IncomingMessage, res: ServerResponse, url: URL, h: Host & { catalogue: Catalogue }, config: BoardConfig, startVersion: number, boardId: string, user: string, readOnly?: string, asker: Asker = { user, roles: [] }, limit: { admin: boolean; held: { place?: LimitPlace } } = { admin: false, held: {} }) {
     const started = Date.now();
     const fallback = opts.chatDefault?.();
-    const builderModel = pickChatModel(providers, url.searchParams.get("model"), fallback);
+    const models = offered();
+    const roles = rolesNow();
+    const builderModel = pickChatModel(models, url.searchParams.get("model"), fallback);
     if (!builderModel) return json(res, 503, { error: "Chat is not configured on this server (LENSPACK_LLM_PROVIDERS)" });
     if (builderModel.available === false) return json(res, 503, { error: `${builderModel.name} is unavailable: ${builderModel.error}` });
     // ?effort= is for the chosen model; one without an effort setting ignores it.
@@ -734,7 +859,7 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
       return json(res, 400, { error: (e as Error).message });
     }
     // Before any model call: a paid key behind a public demo stops at the cap, not at the invoice.
-    const over = overBudget(ledger, opts.budget, user);
+    const over = overBudget(ledger, budgetNow(), user);
     if (over) {
       audit({ user, pack: h.name, board: boardId, action: "chat", outcome: "denied", detail: "budget" });
       return json(res, 429, { error: over });
@@ -743,8 +868,8 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
     // escalation model (used for the fix round) can be larger. ?review=off
     // disables review.
     const reviewWanted = url.searchParams.get("review");
-    const reviewer = reviewWanted === "off" || opts.review?.() === false ? null : (usable(providers, reviewWanted) ?? usable(providers, opts.roles?.reviewer) ?? builderModel);
-    const escalate = usable(providers, url.searchParams.get("escalate")) ?? usable(providers, opts.roles?.escalate) ?? builderModel;
+    const reviewer = reviewWanted === "off" || opts.review?.() === false ? null : (usable(models, reviewWanted) ?? usable(models, roles.reviewer) ?? builderModel);
+    const escalate = usable(models, url.searchParams.get("escalate")) ?? usable(models, roles.escalate) ?? builderModel;
     // With a reviewer, the turn edits a staged copy of the board: its changes are saved when the
     // turn ends, and not at all if the reviewer still finds them misleading after one fix round.
     // Without one, every edit is saved as it is made.
@@ -760,7 +885,39 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
     const defsVersion = await definitionsVersion(defs, h.name, h.pack);
     // since: the board's version when this conversation's last turn ended, so
     // the model is told what the user changed by hand in between.
-    const body = (await read(req)) as { messages: UIMessage[]; since?: unknown; language?: unknown; speech?: unknown; quickReply?: unknown; fresh?: unknown; selections?: unknown; transcriptIds?: unknown; client?: unknown; view?: unknown };
+    const body = (await read(req)) as { messages: UIMessage[]; since?: unknown; language?: unknown; uiLanguage?: unknown; speech?: unknown; quickReply?: unknown; fresh?: unknown; selections?: unknown; transcriptIds?: unknown; client?: unknown; view?: unknown; turnKey?: unknown };
+    // The client's key for this question (@lenspack/agent turns.ts). The same key again is the same question asked
+    // again, as Retry does after a reply was cut off: it is answered from what the first asking did, never run twice.
+    const turnKey = turnKeyOf(body.turnKey);
+    const turnScope = turnKey ? { user, board: boardId, key: turnKey } : null;
+    if (turnScope && !turnLog.begin(turnScope, startVersion)) {
+      const outcome = await turnLog.settled(turnScope, 120_000);
+      audit({ user, pack: h.name, board: boardId, action: "chat-turn", outcome: "ok", detail: JSON.stringify({ replayed: turnKey, state: outcome?.state ?? "gone", from: outcome?.from, to: outcome?.to }) });
+      return respond(res, recoveredStream(outcome));
+    }
+    // The per-person limits (docs/features/limits.md), before any model or data call and after a repeated asking (above),
+    // which is not a new question. Policy decides (decideQuestion), from the counts kept here; the reply says which
+    // limit and when it frees up, in the reader's language (the one picked, else the panel's, else the browser's).
+    if (opts.limits) {
+      const let_ = opts.limits.admit({ user, admin: limit.admin });
+      if (!let_.ok) {
+        // Nothing ran: the same key asked again later is a new try, not this refusal replayed.
+        if (turnScope) turnLog.end(turnScope, { from: startVersion, to: startVersion, failed: true });
+        audit({ user, pack: h.name, board: boardId, action: "chat", outcome: "denied", detail: `limit: ${let_.limit} (${let_.max}); free in ${let_.retryAfterSeconds} s` });
+        const lang = limitLanguage(body.language, body.uiLanguage, req.headers["accept-language"]);
+        return json(res, 429, { error: limitMessage(let_, lang), code: "limit", limit: let_.limit, max: let_.max, retryAfterSeconds: let_.retryAfterSeconds, freeAt: let_.freeAt }, { "retry-after": String(let_.retryAfterSeconds) });
+      }
+      limit.held.place = let_.place;
+    }
+    // Ends this turn's record: the board's version now, and what changed since the turn started, as the asker is shown it.
+    // What it queried goes in too (earlier.ts): a later turn of the conversation is told what this reply was based on.
+    const endTurn = async (reply: string | undefined, failed: boolean, made: readonly DataCall[] = []) => {
+      if (!turnScope) return;
+      const now = await h.store.get(boardId).catch(() => undefined);
+      const to = now?.version ?? startVersion;
+      const queried = queriedLines(made, h.pack);
+      turnLog.end(turnScope, { from: startVersion, to, ...(now && to > startVersion ? { changes: widgetChanges(config, shownConfig(now.config, h.ctx)) } : {}), ...(reply ? { reply } : {}), ...(failed ? { failed } : {}), ...(queried.length ? { queries: queried } : {}) });
+    };
     const lastUser = [...body.messages].reverse().find((m) => m.role === "user");
     const instruction = (lastUser?.parts ?? []).map((p) => ("text" in p ? (p as { text: string }).text : "")).join(" ").trim();
     // A quick reply picked under a clarifying question: counted against that reading in the open-questions log.
@@ -770,33 +927,61 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
     // transcriptions the question was spoken through (already recorded when they ran; counted here, not again).
     const calls: CallRecord[] = claimClips(user, body.speech);
     const queries = emptyQueryMeter();
+    // Every query this turn sends, counted (the meter) and capped (query safety: one question cannot fan out without end).
+    const perTurn = opts.queriesPerTurn?.();
+    const turnConnector = perTurn ? budgetedConnector(meteredConnector(h.connector, queries), perTurn.max, perTurn.message) : meteredConnector(h.connector, queries);
     // The answer card (kernel/agent answer.ts), from the data calls the tools make; policy decides what it shows.
     const shown = answerView(h.ctx, opts.explain?.());
-    const card = shown && answerCard({ ...shown, pack, dialect: h.connector.kind, selections: selectionsFrom(body.selections) });
+    const name = opts.brand?.().name;
+    // The viewer's dashboard selections (?f_<field>= or the body's), through policy: only fields of the pack this caller
+    // may use. One on any other field is dropped before anything reads it (the card, saved answers, telemetry).
+    const viewer = viewerSelections({ ...selectionsOf(url), ...selectionsFrom(body.selections) }, h.pack, h.ctx);
+    const selections = viewer.selections;
+    const card = shown && answerCard({ ...shown, pack, dialect: h.connector.kind, selections, unusedSelections: viewer.dropped, assistant: name });
+    // Every data call the turn makes, for its record (endTurn), whether or not the card is shown.
+    const dataCalls: DataCall[] = [];
+    const onData = (e: DataCall) => {
+      dataCalls.push(e);
+      card?.onData(e);
+    };
     // Where the viewer is on the host's page (the tab they have open), as the host page said; the tab names come from the store.
     const turnView = viewFrom(body.view);
     let tabs = (await h.store.tabs?.(boardId).catch(() => [])) ?? [];
+    // A host dashboard none of whose charts reads the pack's data: the prompt says so (kernel/agent unconnected.ts).
+    let unconnected = (await h.store.unconnected?.(boardId).catch(() => false)) ?? false;
     const turnId = randomUUID();
     const scope = { user, pack: h.name, board: boardId, turn: turnId, sinks: [ledger, ...(opts.usageSinks ?? [])], collect: calls };
     // A staged edit is a draft until the turn ends: its audit line says so, and the turn's
     // chat-save line says which versions were saved, if any.
+    const personal = opts.personal?.(req, { user, pack: h.name, boardId, readOnly });
+    // The tab rules: tools, the check before each edit, and what the prompt says about each tab.
+    const tabPort = await opts.tabs?.(req, { user, pack: h.name, boardId, readOnly }).catch(() => undefined);
+    const tabRules = tabPort ? await tabPort.describe(config).catch(() => "") : "";
     const tools = toVercelAI([
-      ...boardTools({ pack, connector: meteredConnector(h.connector, queries), store, boardId, ctx: h.ctx, proposals: h.proposals, readOnly, held: !!staged, onData: card?.onData, view: turnView,
+      ...boardTools({ pack, connector: turnConnector, store, boardId, ctx: h.ctx, proposals: h.proposals, readOnly, held: !!staged, personal, onData, view: turnView, ...(tabPort ? { tabs: tabPort } : {}),
         onEdit: (e) => audit({ user, pack: h.name, board: boardId, action: "chat-edit", outcome: e.outcome, detail: `${e.ops.join(",") || "edit"}${e.version !== undefined ? ` → ${e.held ? "draft " : ""}v${e.version}` : ""}${e.error ? `: ${e.error.slice(0, 200)}` : ""}` }) }),
       ...(clarifying && defs ? [clarifyTool({ note: (n) => defs.note(h.name, n), question: instruction })] : []),
     ]);
     const since = typeof body.since === "number" && Number.isInteger(body.since) && body.since < startVersion ? body.since : null;
     const view = (c: BoardConfig) => shownConfig(c, h.ctx);
-    const changes = since === null ? [] : changesSince(await h.store.versions(boardId), since);
+    const history = await h.store.versions(boardId);
+    const changes = since === null ? [] : changesSince(history, since);
+    // Widgets taken off the board in the last week, by anyone, the chat included: a page opened before can still show one.
+    const removed = recentRemovals(history.map((v) => ({ ...v, config: view(v.config) })), { limit: 5, since: new Date(Date.now() - 7 * 86_400_000) });
     const picked = typeof body.language === "string" && (body.language === "auto" || LANGUAGE.test(body.language)) ? body.language : undefined;
-    const language = opts.language || picked ? { ...opts.language?.(), reply: picked ?? null } : undefined;
+    // On auto, the latest message's language is named when its words say so, so the reply follows it, not the chat so far.
+    const latest = !picked || picked === "auto" ? messageLanguage(instruction) : null;
+    const language = opts.language || picked ? { ...opts.language?.(), reply: picked ?? null, ...(latest ? { latest } : {}) } : undefined;
     const access = accessNote(h.ctx);
-    let system = systemParts(pack, turnCatalogue, config, h.ctx.now, changes, language, { clarify: clarifying, access, layout: tabsText(tabs, turnView) });
-    const modelMessages = await convertToModelMessages(recentTurns(body.messages, opts.historyTurns ?? 8));
+    const recent = recentTurns(body.messages, (typeof opts.historyTurns === "function" ? opts.historyTurns() : opts.historyTurns) ?? 8);
+    const modelMessages = await convertToModelMessages(recent);
+    // The earlier replies the model reads, often words only: what each was based on, from this user's own turn records
+    // on this board (@lenspack/agent earlier.ts), and that the calls behind them are not shown.
+    const earlier = earlierRepliesText(recent, (key) => turnLog.get({ user, board: boardId, key }));
+    let system = systemParts(pack, turnCatalogue, config, h.ctx.now, changes, language, { clarify: clarifying, access, layout: tabsText(tabs, turnView) + tabRules + unconnectedText(unconnected, !!readOnly), name, removed, readOnly, copy: !!personal?.offersCopy, earlier });
     // No reply line in a script this user neither wrote in nor picked (Latin always passes): reply-script.ts.
     const replyGuard = keepReplyScripts(replyScripts(userTexts(body.messages), picked));
     let before = summarise(config);
-    const selections = { ...selectionsOf(url), ...selectionsFrom(body.selections) };
     // Telemetry (@lenspack/agent): the turn's hooks, called below where each thing happens. Null while it is off.
     const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
     const entityOf = new Map([...h.pack.dimensions, ...h.pack.measures].flatMap((x) => (x.entity ? [[x.key, x.entity] as const] : [])));
@@ -825,13 +1010,19 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
 
 
     // A question answered before, by someone with the same access, on the same pack and board: answered from the
-    // saved plan without the agent (reuse/, docs/caching.md). "Ask fresh" (fresh: true) always runs the agent.
+    // saved plan without the agent (reuse/, docs/features/saved-answers.md). "Ask fresh" (fresh: true) always runs the agent.
     // The viewer's dashboard filter selections are part of what is asked (?f_<field>= or the body's selections).
-    const reuseTurn: ReuseTurn = { packName: h.name, pack, board: boardId, config, ctx: h.ctx, connector: meteredConnector(h.connector, queries), store: h.store, proposals: h.proposals, question: instruction, firstTurn: body.messages.filter((m) => m.role === "user").length <= 1, picked, rules: opts.language?.(), selections, ...(turnView ? { view: turnView } : {}), promptVersion: String(PROMPT_VERSION), readOnly, fresh: body.fresh === true, builder: builderModel.name, small: smallModel(providers, { router: opts.roles?.router, builder: builderModel.name, meter: scope }), spentUsd: () => calls.reduce((n, c) => n + (c.usd ?? 0), 0), examples: h.pack.examples };
+    const reuseTurn: ReuseTurn = { packName: h.name, pack, board: boardId, config, ctx: h.ctx, connector: turnConnector, store: h.store, proposals: h.proposals, question: instruction, firstTurn: body.messages.filter((m) => m.role === "user").length <= 1, picked, rules: opts.language?.(), selections, ...(turnView ? { view: turnView } : {}), promptVersion: promptVersionFor(name), readOnly, copy: !!personal?.offersCopy, fresh: body.fresh === true, builder: builderModel.name, small: smallModel(models, { router: roles.router, builder: builderModel.name, meter: scope }), spentUsd: () => calls.reduce((n, c) => n + (c.usd ?? 0), 0), examples: h.pack.examples, ...(opts.reuse ? { base: await reuseBase(byName.get(h.name) ?? h) } : {}) };
     // Its own answer card: a replay that gives up part-way leaves nothing in the full turn's.
-    const savedCard = shown && answerCard({ ...shown, pack, dialect: h.connector.kind, selections: selectionsFrom(body.selections) });
-    const reused = await opts.reuse?.serve({ ...reuseTurn, onData: savedCard?.onData, onEdit: (e) => audit({ user, pack: h.name, board: boardId, action: "chat-edit", outcome: e.outcome, detail: `saved plan: ${e.ops.join(",")}${e.version !== undefined ? ` → v${e.version}` : ""}` }) });
+    const savedCard = shown && answerCard({ ...shown, pack, dialect: h.connector.kind, selections, unusedSelections: viewer.dropped, assistant: name });
+    const savedRead: DataCall[] = [];
+    // Not on a board whose data isn't connected: that answer must start by saying so, which only the full turn does.
+    const reused = unconnected ? undefined : await opts.reuse?.serve({ ...reuseTurn, onData: (e) => (savedRead.push(e), savedCard?.onData(e)), onEdit: (e) => audit({ user, pack: h.name, board: boardId, action: "chat-edit", outcome: e.outcome, detail: `saved plan: ${e.ops.join(",")}${e.version !== undefined ? ` → v${e.version}` : ""}` }) }).catch(async (e) => {
+      await endTurn(undefined, true);
+      throw e;
+    });
     if (reused) {
+      await endTurn(reused.reply, false, savedRead);
       const cost = turnCost(calls, queries);
       const summary = turnSummary(cost);
       ledger.turn({ user, pack: h.name }, cost);
@@ -849,13 +1040,19 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
     }
 
     // A model turn waits for a place (and an edit for the edit before it on this board), told its place meanwhile (queue.ts).
-    const place = await waitForTurn(res, queue, { board: boardId, edit: !readOnly && looksLikeEdit(instruction) });
+    const place = await waitForTurn(res, queue, { board: boardId, edit: (!readOnly || !!tabPort?.playground) && looksLikeEdit(instruction), name }).catch(async (e) => {
+      await endTurn(undefined, true);
+      throw e;
+    });
     if (!place) {
+      await endTurn(undefined, true);
       tel?.failed("busy");
       tel?.ended({ cost: turnCost(calls, queries) });
       await tel?.record();
       return audit({ user, pack: h.name, board: boardId, action: "chat", outcome: "denied", detail: "busy" });
     }
+    // The question goes to the model: it counts against today's quota (a saved answer above, or a full queue, does not).
+    limit.held.place?.charge();
     tel?.mark({ queueMs: place.queueMs });
     if (place.boardWaited) {
       // The edit before this one may have changed the board: read it as that edit left it.
@@ -864,7 +1061,8 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
         config = view(now.config);
         startVersion = now.version;
         tabs = (await h.store.tabs?.(boardId).catch(() => [])) ?? [];
-        system = systemParts(pack, turnCatalogue, config, h.ctx.now, changes, language, { clarify: clarifying, access, layout: tabsText(tabs, turnView) });
+        unconnected = (await h.store.unconnected?.(boardId).catch(() => false)) ?? false;
+        system = systemParts(pack, turnCatalogue, config, h.ctx.now, changes, language, { clarify: clarifying, access, layout: tabsText(tabs, turnView) + tabRules + unconnectedText(unconnected, !!readOnly), name, removed, readOnly, copy: !!personal?.offersCopy, earlier });
         before = summarise(config);
         reuseTurn.config = config;
       }
@@ -1084,6 +1282,8 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
           tel?.ended({ cost, rolledBack: misleading.length > 0, saveFailed: turn.outcome === "not saved", refusals: turn.refusals });
           ledger.turn({ user, pack: h.name }, cost);
           audit({ user, pack: h.name, board: boardId, action: "chat-turn", outcome: "ok", detail: JSON.stringify({ builder: builderModel.name, ...(effort ? { effort } : {}), queueMs: place.queueMs, ...turn, ...summary, cost, ms: Date.now() - started }) });
+          // After the save: what a Retry, or the client's check after a cut-off reply, finds.
+          await endTurn(turn.answer, !completed, dataCalls);
           place.release();
           // A turn that asked a clarifying question is not kept: its reply is a question, and its buttons are not saved.
           void opts.reuse?.remember(reuseTurn, { completed: completed && !misleading.length && !(turn.clarify as { asked?: boolean } | undefined)?.asked, reply: turn.answer ?? "", calls: results, saved: turn.saved ?? [], reviewed: turn.reviews.length > 0, accepted: !misleading.length, fixed: corrected, costUsd: summary.costUsd });

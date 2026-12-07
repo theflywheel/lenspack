@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { catalogueFrom, parsePackText, type Pack } from "@lenspack/pack";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_HIDDEN_REASON, type Identity, type PackRule, accessNote, adminRights, answerView, boardGrant, boardRights, contextFor, decide, deploymentContextSchema, hiddenKeys, holds, mayAdminister, otherTenant, principalOf, recordRights, reportsOn, sharingShown, shownConfig, showsStatement } from "../src";
+import { ADMIN_ROLE, API_KEY_ROLE, PASSWORD_ROLE, apiKeyAdmin, apiKeyNameOk, viaApiKey, adminAccessModesFrom, adminMenuHint, passwordNameOk, adminSurfaceFrom, surfacePlan, mayUseUnder, userAccessModesFrom, usersUnder, DEFAULT_HIDDEN_REASON, PASSWORD_ADMIN, PASSWORD_ADMIN_RIGHTS, adminAccessModeFrom, adminUsersFrom, matchesEntry, passwordAdmin, rightsUnder, type Identity, type PackRule, accessNote, adminRights, mayUse, answerView, boardGrant, boardRights, contextFor, decide, deploymentContextSchema, hiddenKeys, holds, mayAdminister, otherTenant, principalOf, recordRights, reportsOn, sharingShown, shownConfig, showsStatement } from "../src";
 
 // The policy kernel alone: no server, no source. Who a caller is in, what of
 // a pack they may use out. The server tests (serve/test/auth, access) prove
@@ -305,13 +305,55 @@ describe("admin rights", () => {
     expect(mayAdminister({ roles: ["admin"] })).toBe(true);
     expect(mayAdminister({ roles: ["Alpha", "editor"] })).toBe(false);
     expect(mayAdminister({})).toBe(false);
-    expect(adminRights(principalOf({ user: "ana" }))).toEqual({ administer: false, users: false });
-    expect(adminRights(principalOf({ user: "ana", maintain: true, edit: true }))).toEqual({ administer: false, users: false });
-    expect(adminRights(principalOf({ user: "ana", roles: ["admin"], usage: true }))).toEqual({ administer: true, users: true });
-    expect(adminRights(principalOf({ user: "ana", roles: ["admin"], usage: false }))).toEqual({ administer: true, users: false });
+    expect(adminRights(principalOf({ user: "ana" }))).toMatchObject({ administer: false, users: false });
+    expect(adminRights(principalOf({ user: "ana", maintain: true, edit: true }))).toMatchObject({ administer: false, users: false });
+    expect(adminRights(principalOf({ user: "ana", roles: ["admin"], usage: true }))).toMatchObject({ administer: true, users: true });
+    expect(adminRights(principalOf({ user: "ana", roles: ["admin"], usage: false }))).toMatchObject({ administer: true, users: false });
     // A read-only admin (edits switched off) still runs the deployment.
-    expect(adminRights(principalOf({ user: "ana", roles: ["admin"], usage: true, readOnly: "edits are off" }))).toEqual({ administer: true, users: true });
-    expect(adminRights(principalOf({ user: "ana", usage: true }))).toEqual({ administer: false, users: false });
+    expect(adminRights(principalOf({ user: "ana", roles: ["admin"], usage: true, readOnly: "edits are off" }))).toMatchObject({ administer: true, users: true });
+    expect(adminRights(principalOf({ user: "ana", usage: true }))).toMatchObject({ administer: false, users: false });
+  });
+
+  it("follow the deployment's admins rule, which alone gives the admin role; absent, a role named admin, as before", () => {
+    const rule = { editors: [], maintainers: [], admins: ["role:Lenspack admin", "ops-lead"] };
+    // The rule's role or user name gives it, whatever else they hold.
+    expect(adminRights(principalOf({ user: "kemi", roles: ["Gamma", "Lenspack admin"] }, rule)).administer).toBe(true);
+    expect(adminRights(principalOf({ user: "ops-lead" }, rule)).administer).toBe(true);
+    // A role the host happens to call "admin" counts only when the rule names it.
+    expect(principalOf({ user: "tunde", roles: ["Admin", "admin"] }, rule)).toMatchObject({ roles: ["Admin"] });
+    expect(adminRights(principalOf({ user: "tunde", roles: ["Admin", "admin"] }, rule)).administer).toBe(false);
+    // Absent, a role named admin, as every sign-in had before the rule.
+    expect(adminRights(principalOf({ user: "ana", roles: ["admin"] }, { editors: [], maintainers: [] })).administer).toBe(true);
+    expect(adminRights(principalOf({ user: "ana", roles: ["Admin"] }, { editors: [], maintainers: [] })).administer).toBe(false);
+    // An empty rule: nobody.
+    expect(adminRights(principalOf({ user: "ana", roles: ["admin"] }, { editors: [], maintainers: [], admins: [] })).administer).toBe(false);
+    // The admin role adds nothing else: no edit, no data the host kept.
+    const kemi = principalOf({ user: "kemi", roles: ["Gamma", "Lenspack admin"], hiddenEntities: ["stock"], scope: [north] }, rule);
+    expect(kemi).toMatchObject({ edit: false, usage: false, hiddenEntities: ["stock"], scope: [north] });
+    expect(kemi.maintain).toBeUndefined();
+    // Settled once, it stays settled: again under the same rule, and under none (as recordRights reads it).
+    expect(principalOf(kemi, rule)).toEqual(kemi);
+    expect(principalOf(kemi)).toEqual(kemi);
+    expect(recordRights(kemi).settings).toBe(true);
+  });
+});
+
+describe("who may use the assistant", () => {
+  it("is everyone signed in without a users rule; with one, its roles and users, and admins always", () => {
+    const none = { editors: [], maintainers: [] };
+    expect(mayUse(principalOf({ user: "ana" }, none))).toBe(true);
+    expect(principalOf({ user: "ana" }, none)).not.toHaveProperty("uses");
+    const rule = { editors: ["*"], maintainers: [], users: ["role:Lenspack user", "kofi"], admins: ["role:Lenspack admin"] };
+    expect(mayUse(principalOf({ user: "ana", roles: ["Gamma"] }, rule))).toBe(false);
+    expect(mayUse(principalOf({ user: "bo", roles: ["Gamma", "Lenspack user"] }, rule))).toBe(true);
+    expect(mayUse(principalOf({ user: "kofi" }, rule))).toBe(true);
+    expect(mayUse(principalOf({ user: "kemi", roles: ["Lenspack admin"] }, rule))).toBe(true);
+    // An empty rule: nobody but admins.
+    expect(mayUse(principalOf({ user: "bo", roles: ["Lenspack user"] }, { ...rule, users: [] }))).toBe(false);
+    // Settled no stays no, under the same rule and under none.
+    const ana = principalOf({ user: "ana", roles: ["Gamma"] }, rule);
+    expect(principalOf(ana, rule)).toEqual(ana);
+    expect(mayUse(principalOf(ana))).toBe(false);
   });
 });
 
@@ -324,5 +366,271 @@ describe("answerView", () => {
     expect(answerView(open, { on: false })).toBeNull();
     expect(answerView(hiding)).toEqual({ sql: false, definitions: false });
     expect(answerView(hiding, { on: true, sql: true })).toEqual({ sql: false, definitions: false });
+  });
+});
+
+describe("who is an admin: the access modes, alone and combined", () => {
+  // Superset's rights as the host gives them: Superset's Admin role holds Lenspack's admin role (the default rule).
+  const host = { editors: [], maintainers: [], admins: ["role:Admin"], usage: ["role:Admin"] };
+  const supersetAdmin = { user: "ana", userId: 1, roles: ["Admin"] };
+  const gamma = { user: "bea", userId: 7, roles: ["Gamma"] };
+  type Access = Parameters<typeof rightsUnder>[0];
+  const access = (modes: Access["modes"], more: Partial<Access> = {}): Access => ({ modes, roles: host.admins, owners: [], granted: [], passwords: [], ...more });
+  const settle = (who: { user: string; userId?: number; roles: string[] }, a: Access) => principalOf(who, rightsUnder(a, host));
+
+  it("reads the modes, the environment winning, superset-role by default; unknown modes and refused pairs are errors", () => {
+    expect(adminAccessModesFrom(undefined)).toEqual(["superset-role"]);
+    expect(adminAccessModesFrom("superset-users")).toEqual(["superset-users"]);
+    expect(adminAccessModesFrom("superset-role", " Password ")).toEqual(["password"]);
+    expect(adminAccessModesFrom("password", "  ")).toEqual(["password"]);
+    // Combined: comma, plus or space; any order; repeats ignored; always in the same order.
+    expect(adminAccessModesFrom("password, superset-role")).toEqual(["superset-role", "password"]);
+    expect(adminAccessModesFrom(["superset-users", "password", "password"])).toEqual(["superset-users", "password"]);
+    expect(() => adminAccessModesFrom("anyone")).toThrow(/superset-role, superset-users and password/);
+    expect(() => adminAccessModesFrom("superset-role,superset-users")).toThrow(/can't combine superset-role with superset-users/);
+    expect(() => adminAccessModesFrom(" , ")).toThrow(/names no mode/);
+    expect(adminAccessModeFrom("password,superset-role")).toBe("superset-role");
+  });
+
+  it("reads user lists: names and id:<n>, trimmed, no repeats; roles, sign-in names and bad ids refused", () => {
+    expect(adminUsersFrom("alice, bob ,,id:12,alice")).toEqual(["alice", "bob", "id:12"]);
+    expect(adminUsersFrom(["alice", 12])).toEqual(["alice", "12"]);
+    expect(adminUsersFrom(undefined)).toEqual([]);
+    expect(() => adminUsersFrom("role:Admin")).toThrow(/roles grant nothing/);
+    expect(() => adminUsersFrom("admin:ops")).toThrow(/admin sign-in's own/);
+    expect(() => adminUsersFrom("id:twelve")).toThrow(/not a user id/);
+    expect(["ops", "vendor.lead", "a-1_b"].every(passwordNameOk)).toBe(true);
+    expect(["", "-x", "a b", "a:b", "x".repeat(41)].some(passwordNameOk)).toBe(false);
+  });
+
+  it("matches a name exactly, an id by the host's user id, a role by roles", () => {
+    expect(matchesEntry({ user: "alice" }, "alice")).toBe(true);
+    expect(matchesEntry({ user: "Alice" }, "alice")).toBe(false);
+    expect(matchesEntry({ user: "renamed", userId: 12 }, "id:12")).toBe(true);
+    expect(matchesEntry({ user: "id:12" }, "id:12")).toBe(false);
+    expect(matchesEntry({ user: "x" }, "role:Admin", ["Admin"])).toBe(true);
+  });
+
+  it("superset-role: Superset roles grant admin, as before, and say which role", () => {
+    const a = access(["superset-role"]);
+    expect(adminRights(settle(supersetAdmin, a), a)).toEqual({ administer: true, users: true, owner: false, via: "role", detail: "Admin" });
+    expect(adminRights(settle(gamma, a), a).administer).toBe(false);
+    // The same answer without the mode, from the role principalOf settled.
+    expect(adminRights(settle(supersetAdmin, a)).administer).toBe(true);
+  });
+
+  it("superset-role: a Superset Admin who gives themselves the role is an admin (the mode can't stop it; the roster shows it)", () => {
+    const dedicated = { ...host, admins: ["role:Lenspack admin"], usage: ["role:Lenspack admin"] };
+    const a = { ...access(["superset-role"]), roles: dedicated.admins };
+    const before = principalOf(supersetAdmin, rightsUnder(a, dedicated));
+    expect(adminRights(before, a).administer).toBe(false);
+    const after = principalOf({ ...supersetAdmin, roles: ["Admin", "Lenspack admin"] }, rightsUnder(a, dedicated));
+    expect(adminRights(after, a)).toMatchObject({ administer: true, via: "role", detail: "Lenspack admin" });
+    // Under superset-users the same person, with the same roles, is refused.
+    const named = access(["superset-users"], { owners: ["olga"] });
+    expect(adminRights(principalOf({ ...supersetAdmin, roles: ["Admin", "Lenspack admin"] }, rightsUnder(named, dedicated)), named).administer).toBe(false);
+  });
+
+  it("superset-users: a Superset Admin who is not named is refused", () => {
+    const a = access(["superset-users"], { owners: ["olga"] });
+    const ana = settle(supersetAdmin, a);
+    expect(ana.roles).not.toContain(ADMIN_ROLE);
+    expect(adminRights(ana, a)).toEqual({ administer: false, users: false, owner: false });
+    expect(adminRights(ana).administer).toBe(false);
+    // Using the assistant is a separate rule, and unchanged.
+    expect(mayUse(ana)).toBe(true);
+  });
+
+  it("superset-users: owners administer and may grant; granted users administer and may not", () => {
+    const a = access(["superset-users"], { owners: ["olga", "id:42"], granted: ["bea"] });
+    const olga = settle({ user: "olga", roles: ["Gamma"] }, a);
+    expect(adminRights(olga, a)).toEqual({ administer: true, users: true, owner: true, via: "owner" });
+    const byId = settle({ user: "renamed-later", userId: 42, roles: [] }, a);
+    expect(adminRights(byId, a).owner).toBe(true);
+    const bea = settle(gamma, a);
+    expect(adminRights(bea, a)).toEqual({ administer: true, users: true, owner: false, via: "grant" });
+    expect(adminRights(bea).administer).toBe(true);
+  });
+
+  it("superset-users with no owners: nobody is an admin, grants included (fails closed)", () => {
+    const a = access(["superset-users"], { granted: ["bea"] });
+    expect(adminRights(settle(gamma, a), a).administer).toBe(false);
+    expect(adminRights(settle(gamma, a)).administer).toBe(false);
+    expect(adminRights(settle(supersetAdmin, a), a).administer).toBe(false);
+  });
+
+  it("password: no Superset user is an admin; a named password admin is, while the name is on the list", () => {
+    const a = access(["password"], { passwords: ["ops", "password"] });
+    expect(adminRights(settle(supersetAdmin, a), a).administer).toBe(false);
+    expect(adminRights(settle(supersetAdmin, a)).administer).toBe(false);
+    expect(adminRights(passwordAdmin("ops"), a)).toEqual({ administer: true, users: true, owner: true, via: "password", detail: "ops" });
+    expect(passwordAdmin("ops")).toMatchObject({ user: "admin:ops", edit: false });
+    // The unnamed password (LENSPACK_ADMIN_PASSWORD alone) is "admin:password".
+    expect(adminRights(passwordAdmin(), a)).toMatchObject({ administer: true, detail: "password" });
+    expect(passwordAdmin().user).toBe(PASSWORD_ADMIN);
+    // A name taken off the list (and the server restarted) lets nobody in, even with a session made before.
+    expect(adminRights(passwordAdmin("vendor"), a).administer).toBe(false);
+  });
+
+  it("no host user passes for a password admin, by name or by role", () => {
+    const a = access(["superset-role", "password"], { passwords: ["ops"] });
+    // Named like one, with Superset's Admin role: still nobody, so the audit log never shows a look-alike.
+    expect(adminRights(settle({ user: "admin:ops", roles: ["Admin"] }, a), a).administer).toBe(false);
+    expect(adminRights(settle({ user: PASSWORD_ADMIN, roles: ["Admin"] }, a), a).administer).toBe(false);
+    // The sign-in's mark can't come from a host: principalOf takes it off.
+    expect(principalOf({ user: "admin:ops", roles: [PASSWORD_ROLE, "Admin"] }, rightsUnder(a, host)).roles).not.toContain(PASSWORD_ROLE);
+    expect(principalOf({ user: PASSWORD_ADMIN, roles: [] }, PASSWORD_ADMIN_RIGHTS).roles).toEqual([ADMIN_ROLE]);
+  });
+
+  it("superset-role,password: the role for people with Superset accounts, named passwords for people without", () => {
+    const a = access(["superset-role", "password"], { passwords: ["vendor"] });
+    expect(adminRights(settle(supersetAdmin, a), a)).toMatchObject({ administer: true, via: "role" });
+    expect(adminRights(passwordAdmin("vendor"), a)).toMatchObject({ administer: true, via: "password", detail: "vendor" });
+    expect(adminRights(settle(gamma, a), a).administer).toBe(false);
+  });
+
+  it("superset-users,password: owners and their grants, and named passwords to break the glass", () => {
+    const a = access(["superset-users", "password"], { owners: ["olga"], granted: ["bea"], passwords: ["breakglass"] });
+    expect(adminRights(settle(supersetAdmin, a), a).administer).toBe(false);
+    expect(adminRights(settle({ user: "olga", roles: [] }, a), a)).toMatchObject({ administer: true, owner: true });
+    expect(adminRights(settle(gamma, a), a)).toMatchObject({ administer: true, owner: false, via: "grant" });
+    // A password admin may grant too: the way back in when every owner is locked out.
+    expect(adminRights(passwordAdmin("breakglass"), a)).toMatchObject({ administer: true, owner: true, via: "password" });
+    // Without the password mode, the same session lets nobody in.
+    expect(adminRights(passwordAdmin("breakglass"), access(["superset-users"], { owners: ["olga"] })).administer).toBe(false);
+  });
+
+  it("the menu hint names what makes an admin under each mode, and nothing for passwords", () => {
+    // superset-role: the role names, without their prefix; "*" means everyone.
+    expect(adminMenuHint(access(["superset-role"], { roles: ["role:Lenspack admin"] }))).toEqual({ roles: ["Lenspack admin"], users: [], everyone: false });
+    expect(adminMenuHint(access(["superset-role"], { roles: ["*"] }))).toMatchObject({ everyone: true });
+    // superset-users: the owners and the granted users, never a role (not even Superset's Admin).
+    expect(adminMenuHint(access(["superset-users"], { owners: ["olga", "id:12"], granted: ["bea", "olga"] }))).toEqual({ roles: [], users: ["olga", "id:12", "bea"], everyone: false });
+    // With no owner, the grants count for nothing, as in rightsUnder.
+    expect(adminMenuHint(access(["superset-users"], { granted: ["bea"] })).users).toEqual([]);
+    // password alone: nobody from the host; combined, the other mode's names.
+    expect(adminMenuHint(access(["password"], { passwords: ["ops"] }))).toEqual({ roles: [], users: [], everyone: false });
+    expect(adminMenuHint(access(["superset-role", "password"], { roles: ["role:Lenspack admin"], passwords: ["ops"] })).roles).toEqual(["Lenspack admin"]);
+  });
+});
+
+describe("admin API keys: the master override", () => {
+  const host = { editors: [], maintainers: [], admins: ["role:Admin"], usage: ["role:Admin"] };
+  type Access = Parameters<typeof rightsUnder>[0];
+  const access = (modes: Access["modes"], more: Partial<Access> = {}): Access => ({ modes, roles: host.admins, owners: [], granted: [], passwords: [], apiKeys: ["ci"], ...more });
+
+  it("is api:<name>, an admin with the usage right, and never a user of the assistant", () => {
+    const k = apiKeyAdmin("ci");
+    expect(k).toMatchObject({ user: "api:ci", edit: false, usage: true, uses: false });
+    expect(k.roles).toEqual([ADMIN_ROLE, API_KEY_ROLE]);
+    expect(viaApiKey(k)).toBe(true);
+    expect(mayUse(k)).toBe(false);
+    // No data rights: it maintains and edits nothing, and settling it again changes nothing but the mark.
+    expect(k.maintain).toBeUndefined();
+    expect(recordRights(k)).toEqual({ settings: true, telemetry: true, usernames: true, audio: true });
+    expect(apiKeyNameOk("ci-deploy_2")).toBe(true);
+    expect(apiKeyNameOk("a b")).toBe(false);
+  });
+
+  it("administers in every admin access mode, and may grant admins, while its name is still set", () => {
+    for (const modes of [["superset-role"], ["superset-users"], ["password"], ["superset-role", "password"], ["superset-users", "password"]] as Access["modes"][]) {
+      expect([modes.join(","), adminRights(apiKeyAdmin("ci"), access(modes))]).toEqual([modes.join(","), { administer: true, users: true, owner: true, via: "api-key", detail: "ci" }]);
+    }
+    // Even under superset-users with no owner (where nobody else administers), the key does: it is the way in.
+    expect(adminRights(apiKeyAdmin("ci"), access(["superset-users"], { owners: [] })).administer).toBe(true);
+    // A key removed from the deployment administers nothing, nor does one when no key is set.
+    expect(adminRights(apiKeyAdmin("old"), access(["superset-role"])).administer).toBe(false);
+    expect(adminRights(apiKeyAdmin("ci"), access(["superset-role"], { apiKeys: undefined })).administer).toBe(false);
+    // Without the deployment's access, the admin role decides, as for every settled caller.
+    expect(adminRights(apiKeyAdmin("ci"))).toMatchObject({ administer: true, via: "api-key" });
+  });
+
+  it("can't be claimed by a host user: not by name, not by the mark, not as a grant", () => {
+    // A Superset user named api:ci holding the mark and Superset's Admin role: principalOf strips the mark.
+    const claimed = principalOf({ user: "api:ci", roles: ["Admin", API_KEY_ROLE] }, host);
+    expect(claimed.roles).not.toContain(API_KEY_ROLE);
+    expect(viaApiKey(claimed)).toBe(false);
+    expect(adminRights(claimed, access(["superset-role"])).administer).toBe(false);
+    expect(adminRights(claimed, access(["superset-users"], { owners: ["api:ci"] })).administer).toBe(false);
+    expect(() => adminUsersFrom(["api:ci"])).toThrow(/admin API keys' own/);
+  });
+});
+
+describe("who may use the assistant: the user-access modes", () => {
+  const roles = ["role:Field"];
+  const gamma = { user: "bea", userId: 7, roles: ["Gamma"] };
+  const field = { user: "fola", roles: ["Field"] };
+  const access = (modes: string, granted: string[] = [], seeded: string[] = []) => ({ modes: userAccessModesFrom(modes), granted, seeded });
+
+  it("reads one mode or a combination, the environment winning; superset-role by default; unknown ones refused", () => {
+    expect(userAccessModesFrom(undefined)).toEqual(["superset-role"]);
+    expect(userAccessModesFrom("superset-role, granted")).toEqual(["superset-role", "granted"]);
+    expect(userAccessModesFrom("superset-role+granted")).toEqual(["superset-role", "granted"]);
+    expect(userAccessModesFrom(["granted"])).toEqual(["granted"]);
+    expect(userAccessModesFrom("granted", "everyone")).toEqual(["everyone"]);
+    expect(() => userAccessModesFrom("friends")).toThrow(/superset-role, granted and everyone/);
+    expect(() => userAccessModesFrom(",")).toThrow(/names no mode/);
+  });
+
+  it("superset-role: the roles named, or everyone when none is (as before)", () => {
+    expect(mayUseUnder(gamma, access("superset-role"), undefined)).toBe(true);
+    expect(mayUseUnder(gamma, access("superset-role"), roles)).toBe(false);
+    expect(mayUseUnder(field, access("superset-role"), roles)).toBe(true);
+  });
+
+  it("granted: only people granted or seeded, by name or id; none means nobody but admins", () => {
+    expect(mayUseUnder(gamma, access("granted"), roles)).toBe(false);
+    expect(mayUseUnder(gamma, access("granted", ["bea"]), roles)).toBe(true);
+    expect(mayUseUnder(gamma, access("granted", [], ["id:7"]), roles)).toBe(true);
+    expect(mayUseUnder(field, access("granted", ["bea"]), roles)).toBe(false);
+    expect(mayUseUnder(gamma, access("granted"), undefined, true)).toBe(true);
+    expect(usersUnder(access("granted"), undefined)).toEqual([]);
+  });
+
+  it("superset-role,granted: either one lets a person in; no role named adds nobody", () => {
+    const both = access("superset-role,granted", ["bea"]);
+    expect(mayUseUnder(gamma, both, roles)).toBe(true);
+    expect(mayUseUnder(field, both, roles)).toBe(true);
+    expect(mayUseUnder({ user: "cid", roles: ["Gamma"] }, both, roles)).toBe(false);
+    expect(mayUseUnder({ user: "cid", roles: ["Gamma"] }, both, undefined)).toBe(false);
+  });
+
+  it("everyone: everyone signed in, whatever else is named", () => {
+    expect(mayUseUnder(gamma, access("everyone,granted"), roles)).toBe(true);
+    expect(usersUnder(access("everyone"), roles)).toBeUndefined();
+  });
+
+  it("settles the same answer through principalOf, admins always in", () => {
+    const a = access("granted", ["bea"]);
+    const rights = (users: string[] | undefined) => ({ editors: [], maintainers: [], admins: ["role:Admin"], ...(users ? { users } : {}) });
+    expect(mayUse(principalOf(gamma, rights(usersUnder(a, roles))))).toBe(true);
+    expect(mayUse(principalOf(field, rights(usersUnder(a, roles))))).toBe(false);
+    expect(mayUse(principalOf({ user: "ana", roles: ["Admin"] }, rights(usersUnder(a, roles))))).toBe(true);
+  });
+});
+
+describe("where the admin pages are (admin surfaces)", () => {
+  it("reads the surface from config or the environment, the environment winning; split when absent", () => {
+    expect(adminSurfaceFrom(undefined)).toBe("split");
+    expect(adminSurfaceFrom("superset")).toBe("superset");
+    expect(adminSurfaceFrom("superset", " Separate ")).toBe("separate");
+    expect(adminSurfaceFrom("separate", "")).toBe("separate");
+  });
+  it("refuses a surface it doesn't know, naming the allowed ones", () => {
+    expect(() => adminSurfaceFrom("both")).toThrow(/split, superset or separate/);
+    expect(() => adminSurfaceFrom(undefined, "panel")).toThrow(/not "panel"/);
+  });
+  it("says what each page shows on each surface", () => {
+    expect(surfacePlan("split", "superset-role")).toEqual({ surface: "split", hostPage: "host", panel: "lenspack" });
+    expect(surfacePlan("superset", "superset-users")).toEqual({ surface: "superset", hostPage: "all", panel: "none" });
+    expect(surfacePlan("separate", "superset-role")).toEqual({ surface: "separate", hostPage: "link", panel: "all" });
+  });
+  it("puts the password mode on a page of its own, whatever surface was asked, and says it did", () => {
+    expect(surfacePlan("superset", "password")).toEqual({ surface: "separate", asked: "superset", hostPage: "link", panel: "all" });
+    expect(surfacePlan("separate", "password")).toEqual({ surface: "separate", hostPage: "link", panel: "all" });
+    // Combined with a host mode, the host's admins get the surface asked for; password admins use their own pages.
+    expect(surfacePlan("superset", ["superset-role", "password"])).toEqual({ surface: "superset", hostPage: "all", panel: "none" });
+    expect(surfacePlan("split", ["superset-users", "password"])).toEqual({ surface: "split", hostPage: "host", panel: "lenspack" });
+    expect(surfacePlan("superset", ["password"])).toMatchObject({ surface: "separate", asked: "superset" });
   });
 });

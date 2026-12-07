@@ -149,7 +149,9 @@ describe("Superset mode's server", () => {
 
   it("answers /healthz and the public scripts without a signature", async () => {
     const health = await call("/healthz");
-    expect(health).toMatchObject({ status: 200, body: { ok: true, identity: true } });
+    expect(health).toMatchObject({ status: 200, body: { ok: true, ready: true, identity: true } });
+    // Ready: Superset gave the identity key (a readiness probe reads this; /healthz is for liveness).
+    expect(await call("/readyz")).toEqual({ status: 200, headers: expect.anything(), body: { ready: true } });
     for (const f of ["chat.js", "overlay.js"]) {
       const r = await call(`/${f}`);
       expect(r.status).toBe(200);
@@ -177,18 +179,25 @@ describe("Superset mode's server", () => {
     expect((await call("/_superset/info", { headers: { [IDENTITY_HEADER]: signIdentity({ u: "x", a: true, t: now() }, "z".repeat(64)) } })).status).toBe(401);
   });
 
+  it("ignores an Authorization header when no admin API key is set, as before", async () => {
+    expect(output).toContain("admin API keys: none");
+    const r = await call("/_superset/settings", { headers: { authorization: `Bearer ${"x".repeat(40)}` } });
+    expect([r.status, r.body.error]).toEqual([401, "sign in to Superset first"]);
+    expect((await call("/_admin/whoami", { headers: { authorization: `Bearer ${"x".repeat(40)}` } })).status).toBe(404);
+  });
+
   it("tells any signed-in user what the panel needs", async () => {
     const r = await call("/_superset/info?lang=fr", { as: VIEWER });
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
-    expect(Object.keys(r.body).sort()).toEqual(["examples", "examplesByLang", "features", "language", "pack", "panel", "speech"]);
-    expect(r.body).toMatchObject({ pack: "visits_pack", panel: "float", speech: { enabled: false }, language: { default: "auto" } });
+    expect(Object.keys(r.body).sort()).toEqual(["admin", "brand", "examples", "examplesByLang", "features", "language", "pack", "panel", "speech", "supersetRoot"]);
+    expect(r.body).toMatchObject({ pack: "visits_pack", panel: "float", speech: { enabled: false }, language: { default: "auto" }, supersetRoot: "" });
     expect(r.body.examples).toEqual(["Visites par région"]);
     expect(r.body.examplesByLang).toMatchObject({ en: ["Visits by region"], fr: ["Visites par région"] });
     expect(r.body.language.options).toEqual(expect.arrayContaining(["auto", "en", "fr", "hi"]));
-    // Every switch is on by default but the daily review, which costs money.
-    const { "review.daily": daily, ...rest } = r.body.features;
-    expect(daily).toBe(false);
+    // Every switch is on by default but the daily review, which costs money, the two tab switches and the button hints.
+    const { "review.daily": daily, chatTabs, playground, askHints, ...rest } = r.body.features;
+    expect([daily, chatTabs, playground, askHints]).toEqual([false, false, false, false]);
     expect(Object.values(rest).every((v) => v === true)).toBe(true);
   });
 
@@ -215,7 +224,7 @@ describe("Superset mode's server", () => {
   });
 
   it("keeps the settings to Superset admins, and audits a refusal", async () => {
-    for (const [method, path] of [["GET", "/_superset/settings"], ["GET", "/_superset/audit"], ["GET", "/_superset/turns"], ["PUT", "/_superset/settings/features"], ["PUT", "/_superset/settings/speech"], ["PUT", "/_superset/settings/language"], ["PUT", "/_superset/settings/chat"], ["PUT", "/_superset/settings/cache"], ["GET", "/_superset/cache"], ["POST", "/_superset/cache/abc/pin"]] as const) {
+    for (const [method, path] of [["GET", "/_superset/settings"], ["GET", "/_superset/audit"], ["GET", "/_superset/turns"], ["PUT", "/_superset/settings/features"], ["PUT", "/_superset/settings/speech"], ["PUT", "/_superset/settings/language"], ["PUT", "/_superset/settings/chat"], ["PUT", "/_superset/settings/cache"], ["GET", "/_superset/cache"], ["POST", "/_superset/cache/abc/pin"], ["PUT", "/_superset/settings/brand"]] as const) {
       const r = await call(path, { method, as: VIEWER, ...(method === "PUT" ? { body: "{}" } : {}) });
       expect(r).toMatchObject({ status: 403, body: { error: "only Superset admins can do this" } });
     }
@@ -237,13 +246,14 @@ describe("Superset mode's server", () => {
   it("shows an admin every setting, with no secrets", async () => {
     const r = await call("/_superset/settings", { as: ADMIN });
     expect(r.status).toBe(200);
-    expect(Object.keys(r.body).sort()).toEqual(["audit", "budget", "cache", "chat", "dashboards", "datasets", "dimensions", "editPolicy", "features", "hostPolicy", "language", "llmFrom", "measures", "pack", "panel", "providers", "publicPath", "queue", "speech", "superset", "telemetry", "warnings"]);
+    expect(Object.keys(r.body).sort()).toEqual(["accessFallback", "adminAccess", "adminPages", "adminSurface", "audit", "boundary", "brand", "budget", "cache", "chat", "context", "dashboardScope", "dashboards", "datasets", "dimensions", "editPolicy", "editScope", "explain", "features", "history", "hostPolicy", "language", "lastChange", "limits", "llmFrom", "measures", "models", "pack", "packLayer", "panel", "panelSetting", "personal", "providers", "publicPath", "querySafety", "queue", "revision", "runtime", "scope", "speech", "superset", "tabs", "telemetry", "userAccess", "warnings"]);
     expect(r.body).toMatchObject({
       pack: "visits_pack",
       datasets: [{ id: 1, table: "visits", schema: "public", entity: expect.any(String) }],
       measures: [expect.objectContaining({ key: expect.any(String), agg: "count" })],
       providers: [],
       llmFrom: null,
+      personal: { on: true, maxDashboardsPerUser: 20, maxSavedLayoutsPerUser: 50 },
       budget: { usdPerDay: 5 },
       superset: { url: supersetUrl, username: "lenspack", account: "env" },
       editPolicy: "superset",
@@ -261,6 +271,26 @@ describe("Superset mode's server", () => {
     expect(JSON.stringify(r.body)).not.toContain("service-password");
   });
 
+  it("names the assistant for everyone when an admin says so, with no restart", async () => {
+    expect((await call("/_superset/info", { as: VIEWER })).body.brand).toMatchObject({ name: "Lenspack", buttonLabel: "Ask Lenspack", poweredBy: false, icon: null });
+    expect((await put("/_superset/settings/brand", { name: "Campaign assistant" }, VIEWER)).status).toBe(403);
+    const r = await put("/_superset/settings/brand", { name: "Campaign assistant", buttonLabel: "Ask the data", i18n: { fr: { buttonLabel: "Interroger les données" } } });
+    expect(r).toMatchObject({ status: 200, body: { values: { name: "Campaign assistant" }, defaults: { name: "Lenspack" }, source: { name: "settings", buttonLabel: "settings" }, writable: true } });
+    // What every chat and button reads on its next load.
+    const info = (await call("/_superset/info", { as: VIEWER })).body;
+    expect(info.brand).toMatchObject({ name: "Campaign assistant", buttonLabel: "Ask the data", poweredBy: true, i18n: { en: { buttonLabel: "Ask the data", poweredBy: "Powered by Lenspack" }, fr: { buttonLabel: "Interroger les données" } } });
+    expect((await call("/_superset/settings", { as: ADMIN })).body.brand.values.name).toBe("Campaign assistant");
+    // The pages beside Superset are named the same, as text.
+    const embed = await call("/superset/7", { as: VIEWER });
+    expect(embed.body).toContain("<title>Campaign assistant + Superset</title>");
+    expect((await call("/", { as: VIEWER })).body).toContain("<h1>Campaign assistant on Superset</h1>");
+    const audit = await call("/_superset/audit", { as: ADMIN });
+    expect(audit.body.events).toContainEqual(expect.objectContaining({ user: "boss", action: "settings brand", outcome: "ok" }));
+    expect(await put("/_superset/settings/brand", { buttonLabel: "<b>Ask</b>" })).toMatchObject({ status: 400, body: { error: "brand.buttonLabel: buttonLabel is plain text: no < or >" } });
+    expect((await put("/_superset/settings/brand", { name: null, buttonLabel: null, i18n: null })).body).toMatchObject({ values: { name: "Lenspack", buttonLabel: "Ask Lenspack" }, source: { name: "default" } });
+    expect((await call("/superset/7", { as: VIEWER })).body).toContain("<title>Lenspack + Superset</title>");
+  });
+
   it("turns a feature off and back on for everyone", async () => {
     const off = await put("/_superset/settings/features", { voice: false });
     expect(off.status).toBe(200);
@@ -271,6 +301,25 @@ describe("Superset mode's server", () => {
     expect(await put("/_superset/settings/features", { voice: "off" })).toMatchObject({ status: 400, body: { error: "voice must be true, false or null" } });
     expect((await put("/_superset/settings/features", "{not json")).status).toBe(400);
     expect(await put("/_superset/settings/features", "[1]")).toMatchObject({ status: 400, body: { error: "body must be a JSON object" } });
+  });
+
+  it("shows the query limits to admins, tightens them freely and loosens them only with confirm", async () => {
+    const view = (await call("/_superset/settings", { as: ADMIN })).body.querySafety;
+    expect(view).toMatchObject({ limits: { maxRows: 20_000, maxSeriesPoints: 20_000, requireTime: false }, server: { maxQueriesPerTurn: 100, timeoutSeconds: 30, maxConcurrent: 8 }, source: "deployment", writable: true });
+    expect(view.datasets.visits).toMatchObject({ table: "visits", id: 1, heavy: false });
+    // Tighter: a heavy dataset, fewer queries a turn.
+    const tight = await put("/_superset/settings/query-safety", { maxQueriesPerTurn: 40, datasets: { visits: { heavy: true } } });
+    expect(tight).toMatchObject({ status: 200, body: { ok: true, querySafety: { server: { maxQueriesPerTurn: 40 }, source: "settings", datasets: { visits: { heavy: true, limits: { requireTime: true, defaultWindowDays: 90 } } } } } });
+    // Looser than the deployment's own: refused until confirmed, and the answer says what would loosen.
+    const loose = await put("/_superset/settings/query-safety", { maxRows: 50_000 });
+    expect(loose).toMatchObject({ status: 409, body: { error: expect.stringContaining('"confirm": true'), looser: [{ field: "maxRows", from: 20_000, to: 50_000 }] } });
+    expect(await put("/_superset/settings/query-safety", { maxRows: 50_000, confirm: true })).toMatchObject({ status: 200, body: { loosened: [{ field: "maxRows" }], querySafety: { limits: { maxRows: 50_000 } } } });
+    expect(await put("/_superset/settings/query-safety", { datasets: { nowhere: { heavy: true } } })).toMatchObject({ status: 400, body: { error: "not a dataset of the pack: nowhere" } });
+    expect(await put("/_superset/settings/query-safety", { maxRows: 1 })).toMatchObject({ status: 400 });
+    expect((await put("/_superset/settings/query-safety", { maxRows: 1000 }, VIEWER)).status).toBe(403);
+    // Back to the deployment's own.
+    const back = await put("/_superset/settings/query-safety", { maxRows: null, maxQueriesPerTurn: null, datasets: { visits: null } });
+    expect(back).toMatchObject({ status: 200, body: { querySafety: { source: "deployment", limits: { maxRows: 20_000 }, datasets: { visits: { heavy: false } } } } });
   });
 
   it("changes the saved-answer settings, and shows the saved answers to admins", async () => {
@@ -315,6 +364,20 @@ describe("Superset mode's server", () => {
     expect((await put("/_superset/settings/language", { default: null, titles: null })).body).toMatchObject({ default: "auto", titles: "board", source: "default" });
   });
 
+  it("sets the offered languages, and keeps the default and board among them", async () => {
+    const set = await put("/_superset/settings/language", { offer: ["pt", "en", "fr"] });
+    expect(set).toMatchObject({ status: 200, body: { offer: ["en", "fr", "pt"], options: ["auto", "en", "fr", "pt"], source: "settings" } });
+    expect((await call("/_superset/info", { as: VIEWER })).body.language).toMatchObject({ offer: ["en", "fr", "pt"], options: ["auto", "en", "fr", "pt"] });
+    expect(await put("/_superset/settings/language", { default: "hi" })).toMatchObject({ status: 400, body: { error: expect.stringContaining("language.default (hi) must be one of") } });
+    expect(await put("/_superset/settings/language", { board: "hi" })).toMatchObject({ status: 400 });
+    expect(await put("/_superset/settings/language", { offer: ["en", "de"] })).toMatchObject({ status: 400 });
+    expect(await put("/_superset/settings/language", { offer: [] })).toMatchObject({ status: 400 });
+    // Narrowing past the saved default is refused too.
+    await put("/_superset/settings/language", { default: "pt" });
+    expect(await put("/_superset/settings/language", { offer: ["en", "fr"] })).toMatchObject({ status: 400 });
+    expect((await put("/_superset/settings/language", { offer: null, default: null })).body).toMatchObject({ offer: ["en", "fr", "hi", "pt"], source: "default" });
+  });
+
   it("checks a chat model against the providers, and resets it", async () => {
     expect(await put("/_superset/settings/chat", { model: "nope" })).toMatchObject({ status: 400, body: { error: 'unknown model "nope": one of ' } });
     expect(await put("/_superset/settings/chat", { model: null })).toMatchObject({ status: 200, body: { model: null, source: "default", options: [] } });
@@ -346,6 +409,67 @@ describe("Superset mode's server", () => {
     expect((await call("/api/visits_pack/superset-7", { as: VIEWER })).status).toBe(403);
   });
 
+  it("keeps chat edits to people's own dashboards when an admin says so, from the next request, and audits it", async () => {
+    const on7 = (who: Partial<Identity>) => ({ ...who, d: 7, b: "superset-7", p: "visits_pack", e: true, v: true });
+    const editor = on7({ u: "owner", a: false });
+    const boss = on7(ADMIN);
+    expect((await call("/_superset/bind?dashboard=7", { as: editor })).status).toBe(200);
+    const writable = async (who: Partial<Identity>) => (await call("/api/visits_pack/superset-7", { as: who })).body.writable;
+    const refusal = async (who: Partial<Identity>) => (await call("/api/visits_pack/superset-7/ops", { method: "POST", as: who, body: JSON.stringify({ ops: [] }) })).body.error;
+    expect(await writable(editor)).toBe(true);
+    expect((await call("/_superset/settings", { as: ADMIN })).body.editScope).toMatchObject({ scope: "superset", adminsExempt: true, warning: null });
+
+    // "own": Superset lets them edit dashboard 7, but it isn't one of theirs. Admins are exempt.
+    expect((await put("/_superset/settings/edit-scope", { scope: "own" }, VIEWER)).status).toBe(403);
+    expect(await put("/_superset/settings/edit-scope", { scope: "own" })).toMatchObject({ status: 200, body: { editScope: { scope: "own", adminsExempt: true } } });
+    expect(await writable(editor)).toBe(false);
+    expect(await refusal(editor)).toMatch(/only dashboards of your own/);
+    expect(await writable(boss)).toBe(true);
+    await put("/_superset/settings/edit-scope", { adminsExempt: false });
+    expect(await writable(boss)).toBe(false);
+
+    // With personal dashboards off too, nobody can: the settings say so.
+    await put("/_superset/settings/features", { personalDashboards: false });
+    expect((await call("/_superset/settings", { as: ADMIN })).body.editScope.warning).toMatch(/nobody can change dashboards/);
+    expect(await refusal(editor)).toMatch(/those are turned off/);
+    // Edits switched off comes first, whatever the scope.
+    await put("/_superset/settings/features", { boardEdits: false });
+    expect(await refusal(editor)).toMatch(/turned off on this deployment/);
+
+    // Back to the deployment's values: Superset decides again.
+    await put("/_superset/settings/features", { personalDashboards: null, boardEdits: null });
+    await put("/_superset/settings/edit-scope", { scope: null, adminsExempt: null });
+    expect(await writable(editor)).toBe(true);
+    const audit = await call("/_superset/audit", { as: ADMIN });
+    expect(audit.body.events).toContainEqual(expect.objectContaining({ user: "boss", action: "PUT /_superset/settings/edit-scope", outcome: "ok", detail: '{"scope":"own"}' }));
+    expect(audit.body.events).toContainEqual(expect.objectContaining({ user: "viewer", action: "PUT /_superset/settings/edit-scope", outcome: "denied" }));
+  });
+
+  it("reads and changes the tab rules through the admin API, off by default, and audits it", async () => {
+    expect(output).toMatch(/tabs: chat changes any tab not protected; protected none; chat tabs off; playground off; at most 3 per person and 20 per dashboard; widgets per tab auto/);
+    const first = await call("/_superset/settings/tabs", { as: ADMIN });
+    expect(first).toMatchObject({ status: 200, body: { editable: "all", protected: {}, maxPerDashboard: 20, maxPerUser: 3, maxWidgetsPerTab: "auto", create: false, playground: false, saved: {} } });
+    expect((await call("/_superset/settings/tabs", { as: VIEWER })).status).toBe(403);
+    expect((await put("/_superset/settings/tabs", { editable: "own" }, VIEWER)).status).toBe(403);
+    expect(await put("/_superset/settings/tabs", { editable: "mine" })).toMatchObject({ status: 400, body: { error: expect.stringMatching(/"all" or "own"/) } });
+    expect(await put("/_superset/settings/tabs", { protected: { "7": ["Official"] } })).toMatchObject({ status: 400, body: { error: expect.stringMatching(/not a tab id/) } });
+    const set = await put("/_superset/settings/tabs", { editable: "own", protected: { "7": ["TAB-abc"] }, maxPerUser: 2, maxWidgetsPerTab: 6 });
+    expect(set).toMatchObject({ status: 200, body: { editable: "own", protected: { "7": ["TAB-abc"] }, maxPerUser: 2, maxWidgetsPerTab: 6 } });
+    expect((await call("/_superset/settings", { as: ADMIN })).body.tabs).toMatchObject({ editable: "own", protected: { "7": ["TAB-abc"] }, defaults: { editable: "all" } });
+    expect(await put("/_superset/settings/features", { chatTabs: true, playground: true })).toMatchObject({ status: 200 });
+    expect((await call("/_superset/settings/tabs", { as: ADMIN })).body).toMatchObject({ create: true, playground: true });
+    // The tabs made through the chat: none yet; deleting one on a dashboard without it says so.
+    expect(await call("/_superset/tabs", { as: ADMIN })).toMatchObject({ status: 200, body: { tabs: [] } });
+    expect((await call("/_superset/tabs", { as: VIEWER })).status).toBe(403);
+    expect((await call("/_superset/tabs/7/TAB-nope", { method: "DELETE", as: ADMIN })).status).toBe(404);
+    // Back to the deployment's values.
+    await put("/_superset/settings/features", { chatTabs: null, playground: null });
+    expect(await put("/_superset/settings/tabs", { editable: null, protected: null, maxPerUser: null, maxWidgetsPerTab: null })).toMatchObject({ status: 200, body: { editable: "all", protected: {}, saved: {} } });
+    const audit = await call("/_superset/audit", { as: ADMIN });
+    expect(audit.body.events).toContainEqual(expect.objectContaining({ user: "boss", action: "PUT /_superset/settings/tabs", outcome: "ok" }));
+    expect(audit.body.events).toContainEqual(expect.objectContaining({ user: "viewer", action: "PUT /_superset/settings/tabs", outcome: "denied" }));
+  });
+
   it("refuses a dot segment or an encoded slash in the path before reading it", async () => {
     // fetch() would resolve "..", so these go out byte for byte.
     const raw = (path: string) =>
@@ -372,6 +496,26 @@ describe("Superset mode's server", () => {
     expect(embed.body).not.toContain("__BASE__");
   });
 
+  it("follows Superset's root when Superset runs below a path of its host", async () => {
+    const vars = (html: string) => JSON.parse(/window\.__lp=(.*?);<\/script>/.exec(html)![1]!);
+    // What the plugin forwards when Superset runs under /superset (SUPERSET_APP_ROOT).
+    const under = { "x-forwarded-host": "bi.example.org", "x-forwarded-proto": "https", "x-forwarded-prefix": "/superset/lenspack", "x-lenspack-superset-root": "/superset" };
+    const index = await call("/", { as: VIEWER, headers: under });
+    expect(vars(index.body)).toMatchObject({ base: "/superset/lenspack", supersetRoot: "/superset", supersetUrl: "https://bi.example.org/superset" });
+    const embed = await call("/superset/7", { as: VIEWER, headers: under });
+    expect(embed.body).toContain('<script src="/superset/lenspack/chat.js">');
+    expect(embed.body).toContain('href="/superset/lenspack/"');
+    expect((await call("/_superset/info", { as: VIEWER, headers: under })).body.supersetRoot).toBe("/superset");
+    // At the root, as an older plugin sends it: the same pages as before.
+    const atRoot = await call("/superset/7", { as: VIEWER, headers: { "x-forwarded-host": "bi.example.org", "x-forwarded-proto": "https", "x-forwarded-prefix": "/lenspack" } });
+    expect(vars(atRoot.body)).toMatchObject({ base: "/lenspack", supersetRoot: "", supersetUrl: "https://bi.example.org" });
+    expect(atRoot.body).toContain('<script src="/lenspack/chat.js">');
+    // Headers that aren't plain paths are not written into a page.
+    const odd = await call("/superset/7", { as: VIEWER, headers: { "x-forwarded-prefix": '/x"><script>alert(1)</script>', "x-lenspack-superset-root": "/a/../b" } });
+    expect(odd.body).not.toContain("alert(1)");
+    expect(vars(odd.body)).toMatchObject({ base: "", supersetRoot: "" });
+  });
+
   it("records the Superset role names telemetry reads from the signed identity, and none when none are signed", async () => {
     const event = (as: Partial<Identity>) => call("/api/_telemetry", { method: "POST", body: JSON.stringify({ type: "chart-exported", choice: "png" }), as });
     expect((await event({ u: "field-1", a: false, r: ["Gamma", "Supervisor-A"] })).status).toBe(202);
@@ -394,6 +538,18 @@ describe("Superset mode's server", () => {
       { dashboard: 7, chart: null, event: "copy_permalink", user: "ben" },
     ] });
     expect(r.body.actions).toHaveLength(2);
+  });
+
+  it("tells the assistant's own Superset account, and nobody else, what the menu entry needs", async () => {
+    // The plugin asks as the assistant's account (superset.username, "lenspack" by default), with no roles and no admin flag.
+    const r = await call("/_superset/menu", { as: { u: "lenspack", a: false } });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ brand: { name: expect.any(String) }, admin: { roles: ["Admin"], users: [], everyone: false } });
+    expect(r.headers.get("cache-control")).toMatch(/no-store/);
+    // Anyone else, a Superset admin included, gets no list of who the admins are.
+    expect((await call("/_superset/menu", { as: ADMIN })).status).toBe(403);
+    expect((await call("/_superset/menu", { as: VIEWER })).status).toBe(403);
+    expect((await call("/_superset/menu")).status).toBe(401);
   });
 
   it("answers 404 for a signed request to nowhere", async () => {

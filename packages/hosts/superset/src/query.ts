@@ -1,8 +1,8 @@
 import { type ComputeStep, type FilterClause, type Grain, MAX_POINTS, type Query, type TimeRange, type Widget, grainWords } from "@lenspack/core";
-import { type BoundDimension, type BoundPlan, COMPUTE_ROWS, ResolveError, SPLIT_ROWS, computeRefusal, rowCap, windowDates } from "@lenspack/engine";
+import { type BoundDimension, type BoundPlan, COMPUTE_ROWS, ResolveError, computeRefusal, rowCap, windowDates } from "@lenspack/engine";
 import { type Pack, datedTime, maybeFragmentFor, natureOf } from "@lenspack/pack";
 
-import type { Binding } from "./catalogue";
+import { type AdhocSpec, type Binding, type SimpleAgg, aggregateKey, simpleAggregate } from "./catalogue";
 
 // One translation, two directions of use. A lenspack query becomes a Superset
 // query object (for /api/v1/chart/data, which the connector runs) and a chart's
@@ -12,7 +12,7 @@ import type { Binding } from "./catalogue";
 
 export type AdhocFilter = { expressionType: "SIMPLE" | "SQL"; clause: "WHERE"; subject?: string; operator?: string; comparator?: unknown; sqlExpression?: string };
 export type QueryFilter = { col: string; op: string; val?: unknown };
-export type Metric = string | { expressionType: "SQL"; sqlExpression: string; label: string };
+export type Metric = string | { expressionType: "SQL"; sqlExpression: string; label: string } | { expressionType: "SIMPLE"; column: { column_name: string }; aggregate: string; label: string };
 export type Column = string | { expressionType: "SQL"; sqlExpression: string; label: string; columnType?: "BASE_AXIS"; timeGrain?: string };
 export type QueryObject = {
   columns: Column[];
@@ -46,14 +46,69 @@ export function columnOf(def: { key: string; field?: string; sql?: unknown }): s
   throw new ResolveError("NOT_SUPPORTED", `"${def.key}" is computed by an expression Superset does not have; give it a Superset column`, def.key);
 }
 
-/** The metric a measure is in Superset: its saved metric, or COUNT(*). */
+/** The metric a measure is in Superset: its saved metric, an overlay measure's ad hoc metric, or COUNT(*). */
 export function metricOf(key: string, binding: Binding): Metric {
   const b = binding.metrics.get(key);
   if (!b) throw new ResolveError("NOT_SUPPORTED", `"${key}" is not a Superset metric`, key);
+  if (b.adhoc) return adhocMetric(b.adhoc, key);
   const ds = binding.datasets.get(b.entity);
   return b.metric ?? ds?.countMetric ?? { expressionType: "SQL", sqlExpression: "COUNT(*)", label: key };
 }
+
+const AGGREGATE: Record<AdhocSpec["agg"], string> = { sum: "SUM", count: "COUNT", count_distinct: "COUNT_DISTINCT", min: "MIN", max: "MAX" };
+const literal = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? String(v) : typeof v === "boolean" ? (v ? "TRUE" : "FALSE") : sqlString(v));
+const SQL_OP: Record<string, string> = { eq: "=", neq: "<>", gt: ">", gte: ">=", lt: "<", lte: "<=" };
+
+/** One overlay condition as SQL, from checked column names and quoted values: never text from a person or the model. */
+function conditionSql(w: AdhocSpec["where"][number]): string {
+  const c = ident(w.column);
+  if (w.op === "exists") return `${c} IS NOT NULL`;
+  if (w.op === "missing") return `${c} IS NULL`;
+  if (w.op === "in") return `${c} IN (${(w.value as unknown[]).map(literal).join(", ")})`;
+  return `${c} ${SQL_OP[w.op]} ${literal(w.value)}`;
+}
+
+/**
+ * An overlay measure as Superset's ad hoc metric. Without conditions it is the kind Superset's own metric editor
+ * makes (an aggregate of a column); with them, the aggregate over the rows they keep. Superset wraps either in its
+ * query for the dataset, so dataset access and row-level security apply as for a saved metric.
+ */
+export function adhocMetric(spec: AdhocSpec, label: string): Metric {
+  if (!spec.where.length && spec.column) return { expressionType: "SIMPLE", column: { column_name: spec.column }, aggregate: AGGREGATE[spec.agg], label };
+  if (!spec.where.length) return { expressionType: "SQL", sqlExpression: "COUNT(*)", label };
+  const when = spec.where.map(conditionSql).join(" AND ");
+  const value = spec.column ? ident(spec.column) : "1";
+  const fn = spec.agg === "count_distinct" ? "COUNT(DISTINCT " : `${AGGREGATE[spec.agg]}(`;
+  return { expressionType: "SQL", sqlExpression: `${fn}CASE WHEN ${when} THEN ${value} END)`, label };
+}
+
+/** A metric's identity apart from its label and editor fields: how a chart made in Superset is matched to an overlay measure. */
+export function metricSignature(m: unknown): string | null {
+  if (!m || typeof m !== "object") return null;
+  const x = m as { expressionType?: string; column?: { column_name?: string }; aggregate?: string; sqlExpression?: string };
+  if (x.expressionType === "SIMPLE" && x.column?.column_name && x.aggregate) return `simple|${x.aggregate.toUpperCase()}|${x.column.column_name}`;
+  if (x.expressionType === "SQL" && typeof x.sqlExpression === "string") return `sql|${x.sqlExpression.replace(/\s+/g, " ").trim()}`;
+  return null;
+}
 export const metricLabel = (m: Metric) => (typeof m === "string" ? m : m.label);
+
+// Superset's own metric editor's aggregates (a SIMPLE ad hoc metric), as simple aggregates.
+const SIMPLE_AGGREGATE: Record<string, SimpleAgg> = { SUM: "sum", COUNT: "count", COUNT_DISTINCT: "count_distinct", MIN: "min", MAX: "max", AVG: "avg" };
+
+/**
+ * The simple aggregate an ad hoc metric is: Superset's own kind (an aggregate of a column), or SQL that is one plain
+ * aggregate (SUM(nets), COUNT(*), COUNT(DISTINCT household_id)). Null for anything else, which stays Superset's.
+ */
+export function adhocAggregate(m: unknown): { agg: SimpleAgg; column: string | null } | null {
+  if (!m || typeof m !== "object") return null;
+  const x = m as { expressionType?: string; column?: { column_name?: string }; aggregate?: string; sqlExpression?: string };
+  if (x.expressionType === "SIMPLE" && x.column?.column_name && x.aggregate) {
+    const agg = SIMPLE_AGGREGATE[x.aggregate.toUpperCase()];
+    return agg ? { agg, column: x.column.column_name } : null;
+  }
+  if (x.expressionType === "SQL" && typeof x.sqlExpression === "string") return simpleAggregate(x.sqlExpression);
+  return null;
+}
 
 // ---- filters ----------------------------------------------------------------
 
@@ -70,6 +125,8 @@ export function filterParts(col: string, op: Op, value: unknown): { simple?: Que
       return { simple: [{ col, op: "!=", val: value }] };
     case "in":
       return { simple: [{ col, op: "IN", val: list }] };
+    case "not_in":
+      return { simple: [{ col, op: "NOT IN", val: list }] };
     case "gte":
       return { simple: [{ col, op: ">=", val: value }] };
     case "lte":
@@ -85,7 +142,7 @@ export function filterParts(col: string, op: Op, value: unknown): { simple?: Que
   }
 }
 
-const SIMPLE_OP: Record<string, string> = { "==": "==", "!=": "!=", IN: "IN", ">=": ">=", "<=": "<=", ILIKE: "ILIKE" };
+const SIMPLE_OP: Record<string, string> = { "==": "==", "!=": "!=", IN: "IN", "NOT IN": "NOT IN", ">=": ">=", "<=": "<=", ILIKE: "ILIKE" };
 
 export function adhocFilters(col: string, op: Op, value: unknown): AdhocFilter[] {
   const p = filterParts(col, op, value);
@@ -178,9 +235,9 @@ export function queryObjects(bound: BoundPlan, binding: Binding, timeZone?: stri
       const orderby: [Metric | string, boolean][] =
         sortBy === "group" ? [[columns[0]!, q.sort === "asc"]] : sortBy === "none" ? [] : [[metric!, q.sort === "asc"], ...(sortBy === "value" ? ([[columns[0]!, true]] as [string, boolean][]) : [])];
       // With a split, the limit is on groups: the rows come back whole and the engine keeps the top groups.
-      const one: QueryObject = { ...base(bound.time), columns, metrics: [metric!, n], orderby, row_limit: bound.split ? SPLIT_ROWS + 1 : q.limit };
+      const one: QueryObject = { ...base(bound.time), columns, metrics: [metric!, n], orderby, row_limit: bound.split ? rowCap(bound)! + 1 : q.limit };
       queries = [one];
-      if (bound.previous) queries.push({ ...base(bound.previous), columns, metrics: [metric!], orderby: [], row_limit: 10_000 });
+      if (bound.previous) queries.push({ ...base(bound.previous), columns, metrics: [metric!], orderby: [], row_limit: Math.min(10_000, bound.rowLimit ?? 10_000) });
       break;
     }
     case "series": {
@@ -261,7 +318,7 @@ const PIVOT_VERB: Record<Summary, string> = { mean: "averages", median: "takes t
  * Why Superset's pivot table would summarise a measure's buckets differently from Lenspack, or
  * null when the two agree exactly. The pivot table summarises the cells its query returns, one
  * per group and bucket with records; a bucket with no records is no cell. Lenspack counts such a
- * bucket as 0 for a count or a sum, and skips it for anything else (docs/compute.md). So they
+ * bucket as 0 for a count or a sum, and skips it for anything else (docs/features/compute.md). So they
  * agree for an average or another level (skipped in both), for a total (adding 0 changes
  * nothing), and for the highest count (a bucket with records counts at least 1, more than 0).
  */
@@ -271,7 +328,7 @@ function pivotDisagrees(fn: Summary, measure: string, pack: Pack, grain: Grain):
   const agg = pack.measures.find((m) => m.key === measure)?.agg;
   if (fn === "max" && (agg === "count" || agg === "count_distinct")) return null;
   const { plural } = grainWords(grain);
-  return `Superset's pivot table ${PIVOT_VERB[fn]} only the ${plural} that have records, while Lenspack counts a ${grain} with no records as 0 for a count or a sum${fn === "max" ? " (and a sum can be below 0)" : ""}, so the two would differ wherever a group has a ${grain} with none`;
+  return `Superset's pivot table ${PIVOT_VERB[fn]} only the ${plural} that have records, while the assistant counts a ${grain} with no records as 0 for a count or a sum${fn === "max" ? " (and a sum can be below 0)" : ""}, so the two would differ wherever a group has a ${grain} with none`;
 }
 
 /**
@@ -402,7 +459,7 @@ export function widgetToChart(widget: Widget, pack: Pack, binding: Binding): Cha
 
   if (widget.kind === "kpi") {
     if (q.kind === "series") return { viz_type: "big_number", datasetId: ds.id, params: { ...common, metric: metrics[0], x_axis: ds.time, time_grain_sqla: GRAIN[q.grain], show_trend_line: true, y_axis_format: fmt, ...analytics } };
-    if (q.kind === "value") return { viz_type: "big_number_total", datasetId: ds.id, params: { ...common, metric: metrics[0], y_axis_format: fmt, ...(q.compare ? { subheader: "vs previous period: see Lenspack" } : {}) } };
+    if (q.kind === "value") return { viz_type: "big_number_total", datasetId: ds.id, params: { ...common, metric: metrics[0], y_axis_format: fmt, ...(q.compare ? { subheader: "vs previous period: ask the assistant" } : {}) } };
   }
   if (widget.kind === "table" || q.kind === "rows" || (widget.kind === "kpi" && q.kind === "breakdown")) {
     if (q.kind === "rows") return { viz_type: "table", datasetId: ds.id, params: { ...common, query_mode: "raw", all_columns: q.columns.map(colFor), order_by_cols: q.orderBy ? [JSON.stringify([colFor(q.orderBy.key), q.orderBy.dir === "asc"])] : [], row_limit: q.limit, server_pagination: false } };
@@ -637,7 +694,15 @@ function heatmapContext(spec: ChartSpec): Record<string, unknown> {
 
 // ---- back: a saved chart as a widget, when it says exactly what a widget can ----
 
-export type Recognised = { widget: Widget } | { widget: null; reason: string };
+/**
+ * Why a chart is kept as Superset's: "dataset", its dataset is not one the pack reads (its data isn't connected to the
+ * assistant at all); "inexact", the pack reads its dataset but Lenspack can't rebuild the chart exactly (a custom SQL
+ * filter, a metric no measure matches, a chart type it has no form for).
+ */
+export type LockKind = "dataset" | "inexact";
+
+/** A chart read back: its widget, or why it stays Superset's (lock absent: "inexact"). */
+export type Recognised = { widget: Widget } | { widget: null; reason: string; lock?: LockKind };
 
 type SavedChart = { slice_name: string; viz_type: string; params: Record<string, any>; datasource_id?: number };
 
@@ -648,7 +713,7 @@ type SavedChart = { slice_name: string; viz_type: string; params: Record<string,
 export function chartToWidget(chart: SavedChart, pack: Pack, binding: Binding): Recognised {
   const read = readChart(chart, pack, binding);
   const refused = read.widget && read.widget.kind !== "text" ? computeRefusal(read.widget.query, pack) : null;
-  return refused ? { widget: null, reason: `Lenspack would refuse its computation: ${refused.message}` } : read;
+  return refused ? { widget: null, reason: `the assistant would refuse its computation: ${refused.message}` } : read;
 }
 
 function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised {
@@ -667,10 +732,22 @@ function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised 
   }
   const datasetId = chart.datasource_id ?? Number(String(p.datasource ?? "").split("__")[0]);
   const entity = binding.entityOf.get(datasetId);
-  if (!entity) return { widget: null, reason: "its dataset is not in the pack" };
-  const measureKey = (m: unknown): string | null => (typeof m === "string" ? (binding.measureOf.get(entity)?.get(m) ?? null) : null);
+  if (!entity) return { widget: null, reason: "its dataset is not in the pack", lock: "dataset" };
+  // A saved metric by name; an ad hoc one made in Superset when it is exactly an overlay measure of this dataset, or
+  // a simple aggregate (SUM(nets), COUNT(*), COUNT(DISTINCT household_id)) that a measure of this dataset also is.
+  const measureKey = (m: unknown): string | null => {
+    if (typeof m === "string") return binding.measureOf.get(entity)?.get(m) ?? null;
+    const sig = metricSignature(m);
+    if (!sig) return null;
+    for (const [key, b] of binding.metrics) if (b.entity === entity && b.adhoc && metricSignature(adhocMetric(b.adhoc, key)) === sig) return key;
+    const simple = adhocAggregate(m);
+    return simple ? (binding.aggregates?.get(entity)?.get(aggregateKey(simple)) ?? null) : null;
+  };
   const dimKey = (c: unknown): string | null => (typeof c === "string" ? (binding.dimensionOf.get(entity)?.get(c) ?? null) : null);
   const ds = binding.datasets.get(entity)!;
+  // A column the overlay excludes is never named in a reason (the model reads them): it is "a field this assistant does not use".
+  const hidden = (c: unknown) => typeof c === "string" && !!binding.excluded?.has(c.trim().toLowerCase());
+  const named = (c: unknown) => (hidden(c) ? "a field this assistant does not use" : `"${String(c)}"`);
 
   // Filters and window.
   const filters: FilterClause[] = [];
@@ -679,14 +756,14 @@ function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised 
     if (f.expressionType !== "SIMPLE") return { widget: null, reason: "it has a custom SQL filter" };
     if (f.operator === "TEMPORAL_RANGE") {
       const t = timeRangeBack(f.comparator as string);
-      if (t === null) return { widget: null, reason: `its time range "${f.comparator}" is not one lenspack writes` };
+      if (t === null) return { widget: null, reason: `its time range "${f.comparator}" is not one the assistant writes` };
       time = t;
       continue;
     }
     const key = dimKey(f.subject);
-    if (!key) return { widget: null, reason: `it filters on "${f.subject}", which is not a pack dimension` };
-    const op = ({ "==": "eq", "!=": "neq", IN: "in", ">=": "gte", "<=": "lte" } as Record<string, FilterClause["op"]>)[f.operator ?? ""];
-    if (!op) return { widget: null, reason: `its filter operator ${f.operator} has no lenspack form` };
+    if (!key) return { widget: null, reason: `it filters on ${named(f.subject)}, which is not a pack dimension` };
+    const op = ({ "==": "eq", "!=": "neq", IN: "in", "NOT IN": "not_in", ">=": "gte", "<=": "lte" } as Record<string, FilterClause["op"]>)[f.operator ?? ""];
+    if (!op) return { widget: null, reason: `its filter operator ${f.operator} has no form the assistant can write` };
     filters.push({ dimension: key, op, value: f.comparator as never });
   }
   const common = { ...(time ? { time } : {}), ...(filters.length ? { filters } : {}) };
@@ -695,13 +772,13 @@ function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised 
   switch (chart.viz_type) {
     case "big_number_total": {
       const m = measureKey(p.metric);
-      if (!m) return { widget: null, reason: "its metric is not a saved metric of the dataset" };
+      if (!m) return { widget: null, reason: "its metric is neither a saved metric of the dataset nor a simple aggregate one of its measures matches" };
       return { widget: { title, kind: "kpi", query: { kind: "value", measure: m, ...common } } as Widget };
     }
     case "big_number": {
       const m = measureKey(p.metric);
       const grain = GRAIN_BACK[p.time_grain_sqla];
-      if (!m || !grain) return { widget: null, reason: "its metric or time grain has no lenspack form" };
+      if (!m || !grain) return { widget: null, reason: "its metric or time grain has no form the assistant can write" };
       const back = computeBack(p, grain);
       if ("reason" in back) return { widget: null, reason: back.reason };
       return { widget: { title, kind: "kpi", query: { kind: "series", measure: m, grain, ...back, ...common } } as Widget };
@@ -717,7 +794,7 @@ function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised 
     case "echarts_area": {
       const kind = chart.viz_type === "echarts_area" ? "area" : chart.viz_type === "echarts_timeseries_bar" ? "bar" : "line";
       const ms = metricKeys(p.metrics ?? []);
-      if (!ms.length || ms.some((m) => !m)) return { widget: null, reason: "a metric is not a saved metric of the dataset" };
+      if (!ms.length || ms.some((m) => !m)) return { widget: null, reason: "a metric is neither a saved metric of the dataset nor a simple aggregate one of its measures matches" };
       const by = p.groupby?.length ? dimKey(p.groupby[0]) : undefined;
       if (by === null || (p.groupby?.length ?? 0) > 1) return { widget: null, reason: "it is split by something other than one pack dimension" };
       const [measure, ...rest] = ms as string[];
@@ -731,7 +808,7 @@ function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised 
       }
       if (p.rolling_type || p.time_compare?.length) return { widget: null, reason: "it applies a rolling window or time comparison across groups rather than over time" };
       const d = dimKey(p.x_axis);
-      if (!d) return { widget: null, reason: `its x-axis "${p.x_axis}" is not a pack dimension` };
+      if (!d) return { widget: null, reason: `its x-axis ${named(p.x_axis)} is not a pack dimension` };
       return { widget: { title, kind: "chart", chart: kind, options, query: { kind: "breakdown", dimension: d, measure: measure!, limit: Math.max(2, Math.min(500, by ? Math.ceil((p.row_limit ?? 600) / 50) : (p.row_limit ?? 12))), sort: p.x_axis_sort_asc ? "asc" : "desc", ...(by ? { by } : {}), ...(rest.length ? { measures: rest } : {}), ...common } } as Widget };
     }
     case "table": {
@@ -741,7 +818,7 @@ function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised 
         return { widget: { title, kind: "table", pageSize: 10, query: { kind: "rows", entity, columns: cols, limit: Math.max(1, Math.min(1000, p.row_limit ?? 50)), ...common } } as Widget };
       }
       const ms = metricKeys(p.metrics ?? []);
-      if (!ms.length || ms.some((m) => !m)) return { widget: null, reason: "a metric is not a saved metric of the dataset" };
+      if (!ms.length || ms.some((m) => !m)) return { widget: null, reason: "a metric is neither a saved metric of the dataset nor a simple aggregate one of its measures matches" };
       const groups = (p.groupby ?? []).map(dimKey);
       if (groups.some((g: string | null) => !g) || groups.length > 2) return { widget: null, reason: "its groups are not pack dimensions" };
       const [measure, ...rest] = ms as string[];
@@ -751,11 +828,11 @@ function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised 
     }
     case "heatmap_v2": {
       const m = measureKey(p.metric);
-      if (!m) return { widget: null, reason: "its metric is not a saved metric of the dataset" };
+      if (!m) return { widget: null, reason: "its metric is neither a saved metric of the dataset nor a simple aggregate one of its measures matches" };
       const rowsCol = [p.groupby].flat().filter((g: unknown) => g != null && g !== "");
       if (rowsCol.length !== 1) return { widget: null, reason: "its rows are not one column" };
       const by = dimKey(rowsCol[0]);
-      if (!by) return { widget: null, reason: `its rows "${rowsCol[0]}" are not a pack dimension` };
+      if (!by) return { widget: null, reason: `its rows ${named(rowsCol[0])} are not a pack dimension` };
       // Lenspack shades every cell on one scale, by value, with rows A to Z.
       if ((p.normalize_across ?? "heatmap") !== "heatmap") return { widget: null, reason: `it shades each ${p.normalize_across === "x" ? "column" : "row"} on its own scale` };
       if (p.normalized) return { widget: null, reason: "it shades cells by rank, not value" };
@@ -764,7 +841,7 @@ function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised 
       // A time axis Superset cannot keep in order (see widgetToChart), so lenspack would not draw what Superset does.
       if (p.x_axis === ds.time) return { widget: null, reason: "its columns are time, which Superset's heatmap cannot keep in order" };
       const d = dimKey(p.x_axis);
-      if (!d) return { widget: null, reason: `its columns "${p.x_axis}" are not a pack dimension` };
+      if (!d) return { widget: null, reason: `its columns ${named(p.x_axis)} are not a pack dimension` };
       if (d === by) return { widget: null, reason: "its rows and columns are the same column" };
       const sortX = ({ alpha_asc: ["group", "asc"], alpha_desc: ["group", "desc"] } as Record<string, [string, string]>)[p.sort_x_axis ?? ""];
       if (!sortX) return { widget: null, reason: p.sort_x_axis ? "its columns are sorted by the metric, cell by cell" : "its columns have no order" };
@@ -780,15 +857,15 @@ function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised 
       const cols: unknown[] = p.groupbyColumns ?? [];
       if (!ds.time || cols.length !== 1 || cols[0] !== ds.time || !p.temporal_columns_lookup?.[ds.time]) return { widget: null, reason: "its columns are not the dataset's time column, by day, week or month" };
       const grain = GRAIN_BACK[p.time_grain_sqla];
-      if (!grain) return { widget: null, reason: "its time grain has no Lenspack form" };
+      if (!grain) return { widget: null, reason: "its time grain has no form the assistant can draw" };
       const rows: unknown[] = p.groupbyRows ?? [];
       const d = rows.length === 1 ? dimKey(rows[0]) : null;
       if (!d) return { widget: null, reason: "its rows are not one pack dimension" };
-      if (!p.rowTotals) return { widget: null, reason: "it shows no total per row, which is the summary Lenspack reads" };
+      if (!p.rowTotals) return { widget: null, reason: "it shows no total per row, which is the summary the assistant reads" };
       if (p.colTotals) return { widget: null, reason: "it adds a total row across the groups" };
       if (p.series_limit) return { widget: null, reason: "it keeps only its top groups by the metric over the whole window" };
       const fn = PIVOT_BACK[p.aggregateFunction ?? "Sum"];
-      if (!fn) return { widget: null, reason: `its aggregation "${p.aggregateFunction}" has no Lenspack summary` };
+      if (!fn) return { widget: null, reason: `its aggregation "${p.aggregateFunction}" has no summary the assistant can draw` };
       const differs = pivotDisagrees(fn, ms[0], pack, grain);
       if (differs) return { widget: null, reason: differs.replace(/^Superset's pivot table/, "it") };
       const order = String(p.rowOrder ?? "key_a_to_z");
@@ -799,16 +876,18 @@ function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised 
     case "deck_scatter": {
       const geo = binding.geo.get(entity);
       const sp = p.spatial ?? {};
-      if (!geo) return { widget: null, reason: "its dataset has no latitude and longitude Lenspack knows of" };
+      // Coordinates the overlay excludes: said without naming them, or what they are.
+      if (hidden(sp.latCol) || hidden(sp.lonCol) || hidden(sp.lonlatCol) || hidden(sp.geohashCol)) return { widget: null, reason: "its points are read from fields this assistant does not use" };
+      if (!geo) return { widget: null, reason: "its dataset has no coordinates the assistant knows of" };
       if (sp.type !== "latlong" || sp.reverseCheckbox) return { widget: null, reason: "its points are not read from a latitude and a longitude column" };
-      if (sp.latCol !== geo.lat || sp.lonCol !== geo.lon) return { widget: null, reason: `its points are read from "${sp.latCol}" and "${sp.lonCol}", not the dataset's coordinates` };
+      if (sp.latCol !== geo.lat || sp.lonCol !== geo.lon) return { widget: null, reason: `its points are read from ${named(sp.latCol)} and ${named(sp.lonCol)}, not the dataset's coordinates` };
       if (p.time_grain_sqla) return { widget: null, reason: "it animates its points over time" };
       if (p.js_data_mutator || p.js_tooltip || p.js_onclick_href) return { widget: null, reason: "it runs custom JavaScript" };
       const radius = p.point_radius_fixed ?? { type: "fix" };
       const size = radius.type === "metric" ? measureKey(radius.value) : undefined;
       if (size === null) return { widget: null, reason: "its points are sized by something other than a saved metric of the dataset" };
       const color = p.dimension ? dimKey(p.dimension) : undefined;
-      if (color === null) return { widget: null, reason: `its points are coloured by "${p.dimension}", which is not a pack dimension` };
+      if (color === null) return { widget: null, reason: `its points are coloured by ${named(p.dimension)}, which is not a pack dimension` };
       const extra = (p.js_columns ?? []) as unknown[];
       const label = extra.length === 1 ? dimKey(extra[0]) : extra.length === 0 ? undefined : null;
       if (label === null) return { widget: null, reason: "it carries extra columns on its points that are not one pack dimension" };
@@ -817,7 +896,7 @@ function readChart(chart: SavedChart, pack: Pack, binding: Binding): Recognised 
       return { widget: { title, kind: "chart", chart: "map", options: { legend: true, colorScheme: "default" }, query } as Widget };
     }
     default:
-      return { widget: null, reason: `lenspack has no ${chart.viz_type} chart` };
+      return { widget: null, reason: `the assistant has no ${chart.viz_type} chart` };
   }
 }
 
@@ -839,8 +918,8 @@ function computeBack(p: Record<string, any>, grain: Grain): { compute?: { steps:
   if (!p.rolling_type) return {};
   if (p.rolling_type === "cumsum") return { compute: { steps: [{ op: "running_total" }] } };
   const window = Number(p.rolling_periods);
-  if ((p.rolling_type !== "mean" && p.rolling_type !== "sum") || !Number.isInteger(window) || window < 2 || window > 366) return { reason: `its rolling ${p.rolling_type} has no Lenspack form` };
-  if (Number(p.min_periods) !== window) return { reason: "its rolling window shows partial windows, which Lenspack leaves out" };
+  if ((p.rolling_type !== "mean" && p.rolling_type !== "sum") || !Number.isInteger(window) || window < 2 || window > 366) return { reason: `its rolling ${p.rolling_type} has no form the assistant can draw` };
+  if (Number(p.min_periods) !== window) return { reason: "its rolling window shows partial windows, which the assistant leaves out" };
   return { compute: { steps: [{ op: "rolling", fn: p.rolling_type, window }] } };
 }
 

@@ -1,4 +1,4 @@
-import { type BoundPlan, type Capabilities, type Connector, type ExecuteOptions, type Plan, type Row, type SourceStatement, shapeBound } from "@lenspack/engine";
+import { type BoundPlan, type Capabilities, type Connector, type ExecuteOptions, type Plan, type Row, type SourceStatement, shapeBound, zonedSeriesWarnings } from "@lenspack/engine";
 import type { Pack } from "@lenspack/pack";
 
 import type { Binding } from "./catalogue";
@@ -16,7 +16,7 @@ import { BUCKET, type Metric, N, columnOf, computeRefusalForSuperset, metricLabe
 // way: with its advanced analytics, or as a pivot table (computeForm). Reading through this
 // connector, the steps are not sent as Superset post-processing: the engine asks for the base rows
 // and computes them, as for every source, so a chat answer follows the same rules for zeros and
-// gaps whatever the source (docs/compute.md).
+// gaps whatever the source (docs/features/compute.md).
 export const SUPERSET_CAPABILITIES: Capabilities = {
   joins: false,
   exactDistinct: true,
@@ -28,6 +28,17 @@ export const SUPERSET_CAPABILITIES: Capabilities = {
   points: true,
   savedCompute: computeRefusalForSuperset,
 };
+
+/**
+ * The start-up warnings for a pack outside UTC: each dataset whose time column has a time of day, which Superset cannot
+ * cut into days in the pack's zone, so every series over it is refused (the kernel decides which: zonedSeriesGaps).
+ */
+export function timeZoneWarnings(pack: Pack, binding: Binding): string[] {
+  return zonedSeriesWarnings(pack, SUPERSET_CAPABILITIES, (entity) => {
+    const ds = binding.datasets.get(entity);
+    return ds ? `Superset dataset "${ds.table}" (${ds.id})` : `"${entity}"`;
+  });
+}
 
 type Native = { datasetId: number; queries: ReturnType<typeof queryObjects>["queries"]; metric: Metric | null };
 
@@ -58,7 +69,7 @@ async function reportSql(client: SupersetClient, body: Record<string, unknown>, 
     const cached = r?.is_cached && r.cached_dttm ? { cachedAt: utc(r.cached_dttm) } : {};
     const said: SourceStatement = sql[i]
       ? { language: "sql", text: sql[i]!, ...cached }
-      : { language: "json", text: JSON.stringify({ datasource: body.datasource, queries: [q] }, null, 2), note: "Superset did not return the SQL it ran; this is the request Lenspack sent it.", ...cached };
+      : { language: "json", text: JSON.stringify({ datasource: body.datasource, queries: [q] }, null, 2), note: "Superset did not return the SQL it ran; this is the request it was sent.", ...cached };
     ran(said);
   });
 }
@@ -83,7 +94,8 @@ export function supersetConnector(client: SupersetClient, binding: Binding, opts
       const bound = plan.bound;
       const q = bound.query;
       const body = { datasource: { id: datasetId, type: "table" }, force: false, queries, result_format: "json", result_type: "full" };
-      const res = await client.post<{ result: ChartResult[] }>("/api/v1/chart/data", body).catch((e: unknown) => {
+      // Superset's chart-data API takes no timeout of its own: this is how long Lenspack waits (the database user's limit stops the query).
+      const res = await (o?.timeoutMs ? client.post<{ result: ChartResult[] }>("/api/v1/chart/data", body, { timeoutMs: o.timeoutMs }) : client.post<{ result: ChartResult[] }>("/api/v1/chart/data", body)).catch((e: unknown) => {
         throw sourceError(e, opts.log);
       });
       // Only when asked (a chat answer's explanation): the SQL Superset compiled and ran, from this same answer.

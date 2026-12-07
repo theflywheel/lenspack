@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 // The audit log: one JSON line per board change, refused change, denied
@@ -14,7 +14,8 @@ export type Audit = (event: AuditEvent) => void;
 
 /** Appends one JSON line per event. */
 export function fileAudit(path: string): Audit {
-  return (event) => appendFileSync(path, `${JSON.stringify(event)}\n`);
+  if (existsSync(path)) chmodSync(path, 0o600);
+  return (event) => appendFileSync(path, `${JSON.stringify(event)}\n`, { mode: 0o600 });
 }
 
 /** The events at or after a time in one audit file (fileAudit's), newest first; an unreadable line is skipped. */
@@ -48,6 +49,8 @@ export type AuditLog = {
   /** The file the current month is written to. */
   file: string;
   retentionDays: number;
+  /** Deletes the months older than the retention now (after an admin shortens it). */
+  prune?(): void;
 };
 
 /** A JSON-lines file kept by month, with old months deleted: the audit log's way, and the telemetry file's. */
@@ -171,9 +174,20 @@ export function rotatingLog<T extends { at: string }>(dir: string, base: string,
   };
 }
 
-export function rotatingAudit(dir: string, opts: { retentionDays?: number; now?: () => Date } = {}): AuditLog {
+/** The audit log by month. retentionDays may be a function, read at each prune: an admin may change it while the server runs. */
+export function rotatingAudit(dir: string, opts: { retentionDays?: number | (() => number); now?: () => Date } = {}): AuditLog {
   const log = rotatingLog<AuditEvent>(dir, "audit", opts);
-  return { audit: log.append, file: log.file, retentionDays: log.retentionDays, months: log.months, since: log.since, read: log.read };
+  return {
+    audit: log.append,
+    file: log.file,
+    get retentionDays() {
+      return log.retentionDays;
+    },
+    months: log.months,
+    since: log.since,
+    read: log.read,
+    prune: log.prune,
+  };
 }
 
 // What chat has cost, from the audit log: each chat-turn line carries the turn's cost (an estimate

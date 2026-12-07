@@ -49,6 +49,8 @@ export type WidgetData = {
   window?: { from: string; to: string; buckets: number; grain: Grain };
   error?: string;
   hint?: string;
+  /** Why the widget has no answer right now (a key it reads is unavailable), and where to fix it: drawn instead of an error. */
+  notice?: { text: string; action?: { label: string; href: string } };
 };
 
 export const MAX_SERIES = 12;
@@ -145,9 +147,9 @@ export const SERIES_ROWS = 20_000;
  * An unsplit breakdown's limit is its top N, not a cut, so it has none.
  */
 export function rowCap(bound: BoundPlan): number | undefined {
-  if (bound.query.kind === "series") return bound.base?.rows ?? SERIES_ROWS;
-  if (bound.query.kind === "breakdown" && bound.split) return SPLIT_ROWS;
-  return undefined;
+  const cap = bound.query.kind === "series" ? (bound.base?.rows ?? SERIES_ROWS) : bound.query.kind === "breakdown" && bound.split ? SPLIT_ROWS : undefined;
+  // A deployment's row limit (query safety) cuts it further.
+  return cap !== undefined && bound.rowLimit !== undefined ? Math.min(cap, bound.rowLimit) : cap;
 }
 
 /**

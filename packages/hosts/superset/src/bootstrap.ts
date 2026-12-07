@@ -10,6 +10,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { type SupersetClient, supersetClient } from "./client";
+import { StartupConfigError } from "./startup";
 
 export type ServiceAccount = { username: string; password: string; source: "env" | "state" | "bootstrap" };
 
@@ -50,7 +51,7 @@ export async function serviceAccount(o: BootstrapOptions): Promise<ServiceAccoun
   }
 
   if (!o.admin?.password)
-    throw new Error(
+    throw new StartupConfigError(
       `No Superset account for Lenspack: set SUPERSET_ADMIN_PASSWORD (and SUPERSET_ADMIN_USERNAME if the admin isn't "admin") for the first start, or LENSPACK_SUPERSET_PASSWORD for an account you manage`,
     );
   const admin = make({ url: o.url, username: o.admin.username || "admin", password: o.admin.password });
@@ -59,6 +60,44 @@ export async function serviceAccount(o: BootstrapOptions): Promise<ServiceAccoun
   writeFileSync(path, JSON.stringify({ username: o.username, password }), { mode: 0o600 });
   log(`created the Superset account ${o.username} (password kept in ${path}); SUPERSET_ADMIN_PASSWORD is no longer needed`);
   return { username: o.username, password, source: "bootstrap" };
+}
+
+/**
+ * The identity key, kept trying for until Superset gives it: with backoff (2 s, 5 s, 10 s, 20 s, 30 s, then every
+ * 60 s), never giving up, so a server that starts before Superset (or before the plugin is loaded there) recovers by
+ * itself. key() is null until then, and every signed request is refused meanwhile; first settles once the key is
+ * here. stop() ends the tries (for tests).
+ */
+export function identityKeeper(o: { fetch: () => Promise<string>; log: (s: string) => void; waits?: number[] }) {
+  const waits = o.waits ?? [2000, 5000, 10_000, 20_000, 30_000, 60_000];
+  let key: string | null = null;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let wake: (() => void) | undefined;
+  const first = (async () => {
+    for (let i = 0; !key && !stopped; i++) {
+      try {
+        key = await o.fetch();
+        if (i) o.log(`identity key fetched from Superset after ${i + 1} tries: signed requests are accepted now`);
+      } catch (e) {
+        const wait = waits[Math.min(i, waits.length - 1)]!;
+        o.log(`fetching the identity key failed (${e instanceof Error ? e.message : String(e)}); every request is refused until it works; trying again in ${wait / 1000} s`);
+        await new Promise<void>((r) => {
+          wake = r;
+          timer = setTimeout(r, wait);
+        });
+      }
+    }
+  })();
+  return {
+    key: () => key,
+    first,
+    stop: () => {
+      stopped = true;
+      clearTimeout(timer);
+      wake?.();
+    },
+  };
 }
 
 /** The identity-signing key, from Superset (derived there from its SECRET_KEY). */
