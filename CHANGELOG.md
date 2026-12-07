@@ -20,6 +20,15 @@ brought it.
   unchanged. Upgrading needs the Lenspack server only, not the Superset plugin. See
   [A language per pack](docs/hosts/superset/packs.md#a-language-per-pack).
 
+### 3 December 2026
+
+- **Hints by the Ask button (Superset).** A new switch, `askHints`, off by default. On, a dashboard shows a greeting and
+  two of the pack's example questions in small speech bubbles above the assistant's button, a moment after the page
+  loads. Clicking a question opens the chat and asks it. The hints show once per dashboard per browser tab, and not
+  again for a week in that browser once someone opens the chat or closes them. They are hidden on narrow screens.
+  Turn it on with `features: { askHints: true }` or on the settings page. Nothing changes until you do. See
+  [Switches](docs/operating/switches.md#the-switches).
+
 ### 2 December 2026
 
 - **The chat no longer takes back its own checked answers.** The Superset panel sends earlier replies back as words

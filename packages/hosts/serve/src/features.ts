@@ -7,12 +7,12 @@
 
 import type { SettingsStore } from "./settings";
 
-export const FEATURES = ["overlay", "voice", "spaceHold", "languageMenu", "markdown", "inPlaceRefresh", "newChat", "boardEdits", "heatmap", "maps", "reviewer", "turnCost", "cache", "explain", "clarify", "review.daily", "review.compare", "telemetry", "personalDashboards", "chatTabs", "playground"] as const;
+export const FEATURES = ["overlay", "voice", "spaceHold", "languageMenu", "markdown", "inPlaceRefresh", "newChat", "boardEdits", "heatmap", "maps", "reviewer", "turnCost", "cache", "explain", "clarify", "review.daily", "review.compare", "telemetry", "personalDashboards", "chatTabs", "playground", "askHints"] as const;
 export type Feature = (typeof FEATURES)[number];
 export type FeatureValues = Partial<Record<Feature, boolean>>;
 
 /** The switches that start off; every other one starts on. */
-export const FEATURE_DEFAULTS: FeatureValues = { "review.daily": false, chatTabs: false, playground: false };
+export const FEATURE_DEFAULTS: FeatureValues = { "review.daily": false, chatTabs: false, playground: false, askHints: false };
 
 /** What each switch does, for the settings page. */
 export const FEATURE_HELP: Record<Feature, { label: string; help: string }> = {
@@ -42,6 +42,10 @@ export const FEATURE_HELP: Record<Feature, { label: string; help: string }> = {
   playground: {
     label: "Playground tabs",
     help: "Anyone who can open a dashboard, viewers too, can have the chat make tabs of their own on it, named after them, and add, change and delete widgets only there, within the tab limits. The assistant's own Superset account saves them. Off by default (docs/features/tabs.md).",
+  },
+  askHints: {
+    label: "Hints by the button",
+    help: "A few small speech bubbles above the assistant's button on a dashboard: a greeting and two of the pack's example questions. Clicking a question opens the chat and asks it. Shown once per dashboard per browser tab, and not again for a week once someone opens the chat or closes the hints. Superset only; off by default.",
   },
   turnCost: { label: "Cost per answer", help: "A line under each reply with what the turn cost (an estimate from list prices), and a running total in the chat menu. Off hides them; the audit log still records each turn's cost." },
   telemetry: { label: "Usage telemetry", help: "One record per question in telemetry.jsonl (who asked, what kind of question, how it went, how long it took, what it cost) and the thumbs under each answer. Off stops recording and hides the thumbs; the audit log is unaffected." },
