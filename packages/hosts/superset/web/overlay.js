@@ -718,7 +718,9 @@
       if (down) setDown(false);
       // Back after a restart with the chat already showing: nothing more to do.
       if (again && panel.style.display === "block") return;
-      if (info.language && info.language.default) adminLang = info.language.default;
+      // The default language on this dashboard: its pack's own (bind says it), else the deployment's.
+      var dflt = (b.language && b.language.default) || (info.language && info.language.default);
+      if (dflt) adminLang = dflt;
       relabel();
       // The deployment's default applies until this browser has chosen.
       adminDefault = info.panel === "dock" ? "dock" : "float";

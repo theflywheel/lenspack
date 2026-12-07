@@ -7,12 +7,17 @@
 // examples and the rest of an overlay, over its own datasets (the same column names), so many packs alike in all but
 // their data and their people are written once. What the pack itself says wins.
 //
+// A pack may also set its own language (language: { default, board, titles }), over the deployment's on its dashboards.
+// It is not words: a template can't set it, and a pack never takes it from what it extends. Whether its languages are
+// among those the deployment offers is checked where the offer is known (@lenspack/serve adminSettings).
+//
 // This file reads the config and answers "which pack is this board in"; who may open a pack, and what of it they see,
 // is policy's (decide()), and Superset's own dataset rights, row-level security and dashboard rights still apply under
 // every rule.
 
 import type { Board, BoardStore, ScopeClause } from "@lenspack/core";
 import { type PackRule, packRuleSchema } from "@lenspack/policy";
+import { LANGUAGES, OFFERABLE, type PackLanguage } from "@lenspack/serve";
 
 import type { Overlay } from "./catalogue";
 import { dashboardBoard } from "./dashboard-scope";
@@ -33,10 +38,12 @@ export type PackSpec = {
   access?: PackRule[];
   /** The template or pack whose words this pack takes (its overlay, under the pack's own). */
   extends?: string;
+  /** The pack's own language on its dashboards, over the deployment's; never taken from what it extends. */
+  language?: PackLanguage;
 };
 
 const NAME = /^[a-z][a-z0-9_]{0,39}$/;
-const PACK_KEYS = ["name", "extends", "datasets", "dashboards", "scope", "overlay", "access"];
+const PACK_KEYS = ["name", "extends", "datasets", "dashboards", "scope", "overlay", "access", "language"];
 /** Overlay parts merged entry by entry when a pack extends another: the pack's own entry for a key wins. */
 const BY_KEY = ["entities", "hints", "labels", "hierarchies", "geo"] as const;
 
@@ -108,6 +115,7 @@ export function packSpecsFrom(config: Record<string, unknown>, raw: Record<strin
     const overlay = { ...((p.overlay as Overlay | undefined) ?? {}) };
     if (overlay.pack !== undefined && overlay.pack !== name) throw new Error(`${where}: overlay.pack is "${String(overlay.pack)}"; the pack's name is its name: leave overlay.pack out`);
     if (overlay.panel !== undefined) throw new Error(`${where}: panel is for the whole deployment; set it as overlay: { panel: ${String(overlay.panel)} } at the top level`);
+    if ((overlay as Record<string, unknown>).language !== undefined) throw new Error(`${where}: language is set on the pack, beside its overlay (packs[].language: { default, board }), not inside it`);
     const rawOverlay = { ...(((rawPacks[i] as Record<string, unknown> | undefined)?.overlay as Overlay | undefined) ?? {}) };
     if (p.extends !== undefined && p.extends !== null && (typeof p.extends !== "string" || !p.extends)) throw new Error(`${where}: extends names a template or another pack, like extends: nets`);
     return {
@@ -119,6 +127,7 @@ export function packSpecsFrom(config: Record<string, unknown>, raw: Record<strin
       raw: { ...rawOverlay, pack: name },
       dashboards: [...new Set(ids as number[])],
       ...(p.access !== undefined && p.access !== null ? { access: accessRules(p.access, where) } : {}),
+      ...(p.language !== undefined && p.language !== null ? { language: packLanguage(p.language, where) } : {}),
     };
   });
   return { specs: specs.map((spec) => extended(spec, specs, templates)), several: true };
@@ -136,6 +145,7 @@ function templatesFrom(given: unknown, raw: unknown): Map<string, Template> {
       if (!NAME.test(name)) throw new Error(`templates: "${name}" must be a short name in lowercase letters, digits and _, starting with a letter`);
       if (!isMap(o)) throw new Error(`templates.${name} must be an overlay (a map, like { instructions: …, labels: … })`);
       for (const k of ["pack", "panel"]) if (o[k] !== undefined) throw new Error(`templates.${name}: ${k} can't be set in a template (${k === "pack" ? "each pack is named by its name" : "panel is for the whole deployment"})`);
+      if (o.language !== undefined) throw new Error(`templates.${name}: language can't be set in a template (a template holds words); set it on each pack, as packs[].language`);
       return [name, { overlay: o as Overlay, raw: (isMap(rawMap[name]) ? rawMap[name] : o) as Overlay }] as const;
     }),
   );
@@ -171,6 +181,30 @@ function extended(spec: PackSpec, all: readonly PackSpec[], templates: Map<strin
     raw = overlayOver(raw, b.raw);
   }
   return { ...spec, overlay: overlayOver(overlay, spec.overlay), raw: overlayOver(raw, spec.raw) };
+}
+
+const LANGUAGE_KEYS = ["default", "board", "titles"];
+/**
+ * A pack's own language, checked for what it is: default (auto or a language), board (a language), titles (board or
+ * speaker). Whether its languages are offered is checked with the deployment's offer (adminSettings).
+ */
+function packLanguage(given: unknown, where: string): PackLanguage {
+  if (!isMap(given)) throw new Error(`${where}: language must be a map, like language: { default: en, board: en }`);
+  for (const k of Object.keys(given)) if (!LANGUAGE_KEYS.includes(k)) throw new Error(`${where}: language.${k} is not a setting of a pack's language (${LANGUAGE_KEYS.join(", ")}); the languages offered are the deployment's (language.offer)`);
+  const out: PackLanguage = {};
+  if (given.default !== undefined && given.default !== null) {
+    if (!LANGUAGES.includes(given.default as never)) throw new Error(`${where}: language.default must be one of ${LANGUAGES.join(", ")}, not ${JSON.stringify(given.default)}`);
+    out.default = given.default as string;
+  }
+  if (given.board !== undefined && given.board !== null) {
+    if (!OFFERABLE.includes(given.board as never)) throw new Error(`${where}: language.board must be one of ${OFFERABLE.join(", ")}, not ${JSON.stringify(given.board)}`);
+    out.board = given.board as string;
+  }
+  if (given.titles !== undefined && given.titles !== null) {
+    if (given.titles !== "board" && given.titles !== "speaker") throw new Error(`${where}: language.titles must be board or speaker, not ${JSON.stringify(given.titles)}`);
+    out.titles = given.titles;
+  }
+  return out;
 }
 
 /**

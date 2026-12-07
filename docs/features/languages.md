@@ -20,8 +20,9 @@ A tool the panel has no words for shows a neutral "Other step" in the panel's la
   a French question after English ones gets a French reply.
 - **A picked language** is the speech hint, the reply language and the panel's own words.
 - **Without a pick**, the panel follows Superset's language when one was chosen there (Superset's default,
-  English, does not count), else the deployment's default. A locale counts by its first two letters, so Superset's
-  `pt` and `pt_BR` both give Portuguese.
+  English, does not count), else the default: the pack's own on a dashboard of a pack that sets one (see
+  [A language per pack](#a-language-per-pack)), else the deployment's. A locale counts by its first two letters, so
+  Superset's `pt` and `pt_BR` both give Portuguese.
 - **Portuguese** is written once for both sides of the Atlantic: the panel's words and the reply instruction aim at
   Portuguese that reads naturally in Africa and Europe as well as in Brazil (noun forms where the two split their verb
   forms, words both use). Write example questions the same way.
@@ -52,6 +53,29 @@ New board and widget titles are written in the board's language (`language.board
 language the person speaks, so a board does not end up with titles in three languages. With
 `language.titles: speaker`, titles follow the reply's language instead.
 
+## A language per pack
+
+When one Superset serves several packs (see [Several packs](../hosts/superset/packs.md)), each pack can set its own
+`language: { default, board, titles }`, so a French pack and an English pack on the same Superset each start the chat
+and write new titles in their own language:
+
+```yaml
+language: { default: fr, board: fr, offer: [en, fr, pt] }
+packs:
+  - { name: bednets, datasets: [12], dashboards: [25] }
+  - { name: doses, datasets: [20], dashboards: [31], language: { default: en, board: en } }
+```
+
+- The panel starts in, first that applies: the person's pick, Superset's language, the pack's `default`, the
+  deployment's `language.default`.
+- New titles on the pack's dashboards are in the pack's `board` language (with `titles: board`, the default).
+- A pack's languages must be among the deployment's `language.offer`; the server doesn't start otherwise. If an admin
+  later narrows the offer so a pack's language is no longer offered, its dashboards use the deployment's language, and
+  the settings say so in the pack's warnings.
+- Templates don't carry it: set it on each pack.
+
+A deployment with one pack (no `packs:`) has only the deployment's `language`, as before.
+
 ## Suggested questions in several languages
 
 A pack's example question may be written per language, with one query for all of them:
@@ -71,7 +95,7 @@ query ([Saved answers](saved-answers.md#the-tiers-cheapest-first)).
 ## Settings
 
 `language.default` (`auto`), `language.titles` (`board`), `language.board` (`en`) and `language.offer` (all four) in `superset.yaml` are
-defaults; an admin can change them on a running server. See
+defaults; an admin can change them on a running server. A pack's own `packs[].language` is set in the file only. See
 [Settings and switches in Superset](../hosts/superset/settings.md#voice-and-language).
 
 Saved answers are kept per language: a question asked in French is not answered with a reply saved in English.
