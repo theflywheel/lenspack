@@ -9,6 +9,12 @@ brought it.
 
 ## Not yet released
 
+### 7 December 2026
+
+- **The chat menu's "Hold for" list opens in the floating panel.** Pressing a control in the panel's header, such as the
+  language menu's choices or its "Hold for" list, started dragging the window instead, so the list never opened.
+  The header still moves the window from anywhere else. Nothing to change to upgrade.
+
 ### 4 December 2026
 
 - **A language per pack in Superset.** Each entry under `packs:` may set `language: { default, board, titles }`, so a

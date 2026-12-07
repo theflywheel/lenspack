@@ -336,9 +336,11 @@
     panel.addEventListener("pointerdown", function (e) { if (!menu.contains(e.target) && e.target !== gear) showMenu(false); });
     head.insertBefore(gear, head.querySelector(".lpc-x"));
     panel.appendChild(menu);
-    // Drag the floating window by its header.
+    // Drag the floating window by its header, not by its controls: the language menu's choices and its "Hold for"
+    // list sit in the header too, and a drag there would stop the list from opening.
     head.addEventListener("pointerdown", function (e) {
-      if (mode !== "float" || e.button !== 0 || e.target.closest("button") || window.innerWidth <= 800) return;
+      if (mode !== "float" || e.button !== 0 || window.innerWidth <= 800) return;
+      if (e.target.closest("button, select, input, textarea, label, a, [role=menu]")) return;
       var r = panel.getBoundingClientRect();
       var right0 = window.innerWidth - r.right, top0 = r.top, x0 = e.clientX, y0 = e.clientY, at = null;
       function move(ev) { at = clampTo(right0 - (ev.clientX - x0), top0 + (ev.clientY - y0)); }
