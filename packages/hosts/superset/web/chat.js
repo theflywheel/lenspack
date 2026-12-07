@@ -2099,7 +2099,7 @@
       relabel();
     });
 
-    // What the server offers: speech on or off, and the deployment's default language.
+    // What the server offers: speech on or off, and the default language (the board's pack's own, else the deployment's).
     function applyInfo(info) {
       if (info && info.features && typeof info.features === "object") feat = info.features;
       if (info && info.brand && typeof info.brand === "object") brand = info.brand;
@@ -2118,7 +2118,8 @@
       relabel();
     }
     function loadInfo() {
-      fetch(`${api}/_superset/info`)
+      // ?board=: on a deployment with several packs, the default language is this board's pack's own, when it sets one.
+      fetch(`${api}/_superset/info?board=${encodeURIComponent(opts.board)}`)
         .then((r) => (r.ok ? r.json() : null))
         .then((info) => info && applyInfo(info))
         .catch(() => {});

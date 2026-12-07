@@ -12,7 +12,8 @@ A pack is the unit Lenspack answers from. Each one has:
 - **its data**: the Superset datasets it reads;
 - **its dashboards**: the dashboards where people ask it questions;
 - **its people** (optional): access rules that say who may use it and what of it they see;
-- **its row scope** (optional): filters every answer from it carries, for everyone.
+- **its row scope** (optional): filters every answer from it carries, for everyone;
+- **its language** (optional): the language the chat starts in on its dashboards, and the language of new titles.
 
 Superset's own rights still apply under every pack: each person's dataset permissions, row-level security and
 dashboard rights narrow what they see, as on a deployment with one pack (see
@@ -50,6 +51,7 @@ packs:
 | `extends` | optional: a template or another pack whose words this pack takes. See [Packs that share their words](#packs-that-share-their-words) |
 | `scope` | optional: the pack's row scope, as in [Row scope and tenancy](../../access/scope-and-tenancy.md#pinning-every-answer-in-superset) |
 | `access` | optional: who may use the pack, in the shared format of [Pack access rules](../../access/pack-rules.md), matching Superset roles and users |
+| `language` | optional: `{ default, board, titles }`, the pack's own language on its dashboards, over the deployment's. See [A language per pack](#a-language-per-pack) |
 
 With `packs:`, the top-level `datasets`, `scope` and `dashboards` belong to each pack instead, so they and
 `LENSPACK_DASHBOARDS` can't be set. The assistant is on the dashboards the packs list (`dashboardScope: listed`), and
@@ -87,6 +89,52 @@ from one, stops the start.
         scope: [{ dimension: entered_by, op: eq, value: "{user}" }]
 ```
 
+## A language per pack
+
+One Superset may serve packs read in different languages: a French pack and an English pack, say. Superset often has
+no language menu, so most people never pick a language, and they would all get the deployment's default. A pack can
+set its own:
+
+```yaml
+language: { default: fr, board: fr, offer: [en, fr, pt] }   # the whole deployment
+
+packs:
+  - name: bednets
+    datasets: [12, 13]
+    dashboards: [25, 26]          # French, like the deployment
+
+  - name: doses
+    datasets: [20]
+    dashboards: [31]
+    language: { default: en, board: en }
+```
+
+| key | what it does on the pack's dashboards |
+|---|---|
+| `default` | the language the chat panel starts in: `auto` or a language |
+| `board` | the language new board and widget titles are written in |
+| `titles` | `board` (titles in the board's language) or `speaker` (titles in the reply's language) |
+
+Each key the pack leaves out is the deployment's.
+
+- **Which language the panel starts in**, first that applies: the person's own pick in the panel's menu, then
+  Superset's language when one was chosen there, then the pack's `default`, then the deployment's `language.default`.
+  Away from a pack's dashboards, the deployment's applies.
+- **Only offered languages.** The deployment's `language.offer` (or `LENSPACK_LANGUAGES`) is the list for every pack:
+  a pack's `default` (unless `auto`) and `board` must be in it, or the server doesn't start, and says which pack and
+  what is offered. A pack can't offer languages of its own.
+- **When an admin narrows the offer while the server runs** (`PUT …/settings/language` with `offer`) so that a pack's
+  language is no longer offered, that pack's dashboards use the deployment's language instead, and nothing breaks.
+  `GET …/settings` says so in the pack's `warnings`, and under `language.packs`, with what applies now. Offered again,
+  the pack's own language is back.
+- An admin's change to the deployment's default or board language applies to packs that don't set their own; a pack's
+  own value still wins on its dashboards.
+- **Not shared.** `language` is not words: a template can't set it, and a pack never takes it from the template or pack
+  it `extends`. Set it on each pack that needs it.
+
+The chat panel learns its pack's language from the Lenspack server (`/_superset/info?board=…`), so upgrading needs the
+server only: the Superset plugin is unchanged.
+
 ## Packs that share their words
 
 When many packs are alike in all but their data and their people (one per area, say, each over its own tables with the
@@ -109,7 +157,7 @@ packs:
   pack, whose own words are then taken, through any chain.
 - The pack's own words win. A part it sets replaces the template's, except `labels`, `hints`, `entities`,
   `hierarchies` and `geo`, merged entry by entry, and `exclude`, which adds up.
-- Only words are shared. Each pack keeps its own datasets, dashboards, scope and access rules.
+- Only words are shared. Each pack keeps its own datasets, dashboards, scope, access rules and language.
 - The words name columns and datasets by name, so the packs' datasets need the same column names. A measure in a
   template should name its dataset by entity key (the table's name, or one set in `entities`), not by id.
 - A name that is neither a template nor a pack, a loop, or a name used for both stops the start.
@@ -121,7 +169,7 @@ to one pack is not passed to the packs that extend it.
 
 | per pack | for the whole deployment |
 |---|---|
-| datasets, dashboards, row scope, words (instructions, labels, hints, measures, examples), access rules, words changed while running | budget, languages, switches, question limits, query safety, tabs, edit rights, the panel, admin access, audit, telemetry |
+| datasets, dashboards, row scope, words (instructions, labels, hints, measures, examples), access rules, words changed while running, the starting language and the title language (`language.default`, `language.board`, `language.titles`) | budget, the languages offered (`language.offer`) and the default language away from a pack's dashboards, switches, question limits, query safety, tabs, edit rights, the panel, admin access, audit, telemetry |
 
 Superset's dataset permissions, row-level security and dashboard rights apply to every pack.
 
@@ -130,7 +178,7 @@ Superset's dataset permissions, row-level security and dashboard rights apply to
 The settings routes that change a pack (`…/settings/pack`, see [Changing the pack while it
 runs](pack-runtime.md#the-api)) take `?pack=<name>`; without it they change the first pack. Each pack keeps its own
 versions, in `pack-layer.<name>.json` in the state folder. `GET …/settings` lists every pack under `packs`: its
-dashboards, datasets, row scope, access rules and warnings. Narrowing the deployment's datasets (`settings/boundary`)
+dashboards, datasets, row scope, access rules, language and warnings. Narrowing the deployment's datasets (`settings/boundary`)
 checks every pack first and changes none if one can't be built.
 
 ## Usage and audit

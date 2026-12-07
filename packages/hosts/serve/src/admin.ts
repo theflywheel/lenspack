@@ -52,6 +52,17 @@ export function parseOffer(v: unknown, from: string): { offer: string[] } | { er
 /** Why a default and a board language can't go with this offer, or null. */
 const offerProblem = (l: { default: string; board: string }, offer: string[]) =>
   l.default !== "auto" && !offer.includes(l.default) ? `language.default (${l.default}) must be one of the offered languages: ${offer.join(", ")}` : !offer.includes(l.board) ? `language.board (${l.board}) must be one of the offered languages: ${offer.join(", ")}` : null;
+/**
+ * A pack's own language (superset.yaml `packs[].language`), over the deployment's on that pack's dashboards: the chat's
+ * starting language, the language of new titles, and whether titles follow the board or the speaker.
+ */
+export type PackLanguage = { default?: string; board?: string; titles?: "board" | "speaker" };
+/** Why a pack's language can't go with the deployment's offer, or null. Checked at start, like the deployment's own. */
+export function packLanguageProblem(own: PackLanguage, offer: string[], where: string): string | null {
+  if (own.default !== undefined && own.default !== "auto" && !offer.includes(own.default)) return `${where}: language.default (${own.default}) must be auto or one of the deployment's offered languages: ${offer.join(", ")}`;
+  if (own.board !== undefined && !offer.includes(own.board)) return `${where}: language.board (${own.board}) must be one of the deployment's offered languages: ${offer.join(", ")}`;
+  return null;
+}
 /** How long Space is held before the mic listens (a shorter press types a space). */
 const HOLD_MS = { min: 500, max: 3000 };
 
@@ -121,7 +132,13 @@ export type AdminConfig = {
 export const llmKeySource = (env: NodeJS.ProcessEnv = process.env) =>
   env.LENSPACK_LLM_KEY_SOURCE || (env.LENSPACK_LLM_PROVIDERS ? "LENSPACK_LLM_PROVIDERS" : env.LENSPACK_LLM_API_KEY ? "LENSPACK_LLM_API_KEY" : env.ANTHROPIC_API_KEY ? "ANTHROPIC_API_KEY" : null);
 
-export function adminSettings(stateDir: string, config: AdminConfig = {}, env: NodeJS.ProcessEnv = process.env) {
+/**
+ * What a host adds to the settings: `packLanguages`, each pack's own language by pack name (Superset's `packs:`), which
+ * applies on that pack's dashboards over the deployment's.
+ */
+export type AdminSettingsOptions = { packLanguages?: ReadonlyMap<string, PackLanguage> };
+
+export function adminSettings(stateDir: string, config: AdminConfig = {}, env: NodeJS.ProcessEnv = process.env, o: AdminSettingsOptions = {}) {
   const settings = settingsStore(stateDir);
   const features = featureSwitches({ config: config.features, env: env.LENSPACK_FEATURES, settings });
   const brand = brandSettings({ config: config.brand, env, settings });
@@ -173,6 +190,46 @@ export function adminSettings(stateDir: string, config: AdminConfig = {}, env: N
   const startProblem = offerProblem(languageDefaults, offered);
   if (startProblem) throw new Error(startProblem);
   const language = (): Required<LanguageSettings> => ({ ...languageDefaults, ...saved<LanguageSettings>("language") });
+  // Each pack's own language, checked against the deployment's offer at start, as the deployment's own is.
+  const packLanguages = new Map([...(o.packLanguages ?? [])].filter(([, l]) => Object.keys(l).length));
+  for (const [name, own] of packLanguages) {
+    const problem = packLanguageProblem(own, offered, `pack "${name}"`);
+    if (problem) throw new Error(problem);
+  }
+  /**
+   * The language on a pack's dashboards: the pack's own default, board and titles over the deployment's (an admin's
+   * change to the deployment's included). A pack value the deployment no longer offers (its offer narrowed while the
+   * server runs) is left out, so the deployment's applies; packLanguageWarnings says so.
+   */
+  const languageFor = (pack?: string | null): Required<LanguageSettings> => {
+    const l = language();
+    const own = pack ? packLanguages.get(pack) : undefined;
+    if (!own) return l;
+    return {
+      ...l,
+      ...(own.default !== undefined && (own.default === "auto" || l.offer.includes(own.default)) ? { default: own.default } : {}),
+      ...(own.board !== undefined && l.offer.includes(own.board) ? { board: own.board } : {}),
+      ...(own.titles !== undefined ? { titles: own.titles } : {}),
+    };
+  };
+  /** What of a pack's own language is not applied now, because the deployment no longer offers it, and what applies instead. */
+  const packLanguageWarnings = (pack: string): string[] => {
+    const own = packLanguages.get(pack);
+    if (!own) return [];
+    const l = language();
+    const out: string[] = [];
+    if (own.default !== undefined && own.default !== "auto" && !l.offer.includes(own.default)) out.push(`language.default (${own.default}) is no longer offered (${l.offer.join(", ")}), so the deployment's default (${l.default}) applies`);
+    if (own.board !== undefined && !l.offer.includes(own.board)) out.push(`language.board (${own.board}) is no longer offered (${l.offer.join(", ")}), so the deployment's board language (${l.board}) applies`);
+    return out;
+  };
+  /** Each pack that sets a language: what it sets, what applies on its dashboards now, and why they differ. */
+  const packLanguageView = () =>
+    Object.fromEntries(
+      [...packLanguages].map(([name, own]) => {
+        const l = languageFor(name);
+        return [name, { own, applied: { default: l.default, board: l.board, titles: l.titles }, warnings: packLanguageWarnings(name) }];
+      }),
+    );
   const off = () => Object.entries(features.values()).filter(([, on]) => !on).map(([f]) => f);
   // Kept recordings: off unless the config, the environment or the settings page turns them on.
   const flag = (v: string | undefined) => (["true", "on", "1", "yes"].includes((v ?? "").trim().toLowerCase()) ? true : ["false", "off", "0", "no"].includes((v ?? "").trim().toLowerCase()) ? false : undefined);
@@ -249,6 +306,8 @@ export function adminSettings(stateDir: string, config: AdminConfig = {}, env: N
     speech,
     holdMs,
     language,
+    languageFor,
+    packLanguageWarnings,
     telemetry,
     telemetryLog,
     switches,
@@ -267,7 +326,11 @@ export function adminSettings(stateDir: string, config: AdminConfig = {}, env: N
     app: {
       review: () => features.on("reviewer"),
       speech,
-      language: () => ({ titles: language().titles, board: language().board }),
+      // Per pack: a pack's own board language and titles on its dashboards (languageFor), else the deployment's.
+      language: (pack?: string) => {
+        const l = languageFor(pack);
+        return { titles: l.titles, board: l.board };
+      },
       chatDefault: () => saved<ChatSetting>("chat"),
       telemetry,
       audio,
@@ -313,7 +376,7 @@ export function adminSettings(stateDir: string, config: AdminConfig = {}, env: N
       writable,
     }),
     languageDefaults,
-    languageView: (writable: boolean) => ({ ...language(), options: ["auto", ...language().offer], defaults: languageDefaults, source: saved("language") ? "settings" : "default", writable }),
+    languageView: (writable: boolean) => ({ ...language(), options: ["auto", ...language().offer], defaults: languageDefaults, source: saved("language") ? "settings" : "default", writable, ...(packLanguages.size ? { packs: packLanguageView() } : {}) }),
     telemetryView: (writable: boolean) => ({ ...switches.view(writable), file: telemetryLog.file, context: Object.keys(contextNow()).length }),
   };
 }
@@ -346,6 +409,11 @@ export type AdminRouteOptions = {
   revisionExtras?: () => Record<string, unknown>;
   /** What chat has cost, as GET /api/_usage reports it (usageReport), for <prefix>/usage. Absent: no such route. */
   usage?: () => UsageReport;
+  /**
+   * The pack an <prefix>/info request is about (its `?board=`), for that pack's own language; null for none, or for a
+   * pack the caller may not open. Absent: the deployment's language.
+   */
+  packOf?: (url: URL, who: Principal) => Promise<string | null>;
 };
 
 
@@ -451,7 +519,9 @@ export function adminRoutes(o: AdminRouteOptions) {
     if (path === "/info") {
       // consent: the notice this user must acknowledge before the mic records, while recordings are kept; else null.
       const speech = s.speech.apiKey ? { enabled: true, maxSeconds: s.speech.maxSeconds, holdMs: s.holdMs(), consent: await s.audio.consentNeeded(who.user) } : { enabled: false };
-      return send(200, { ...o.info?.(url, req), speech, language: { default: s.language().default, offer: s.language().offer, options: ["auto", ...s.language().offer] }, features: s.features.values(), brand: s.brand.get() });
+      // The language on the board asked about (?board=): its pack's own default, when it sets one, else the deployment's.
+      const l = s.languageFor(o.packOf ? await o.packOf(url, who) : null);
+      return send(200, { ...o.info?.(url, req), speech, language: { default: l.default, offer: l.offer, options: ["auto", ...l.offer] }, features: s.features.values(), brand: s.brand.get() });
     }
     // Who the caller is here and what they may do, changing nothing: a script checks its admin API key with it.
     if (path === "/whoami" && req.method === "GET") {
@@ -877,6 +947,8 @@ export function adminRoutes(o: AdminRouteOptions) {
       if (problem) return send(400, { error: problem });
       s.settings.set("language", Object.keys(next).length ? next : undefined);
       o.log(`language: ${JSON.stringify(s.language())}`);
+      // A pack whose own language is no longer offered falls back to the deployment's: said, not refused.
+      for (const [name, p] of Object.entries(s.languageView(writable).packs ?? {})) for (const w of p.warnings) o.log(`warning: pack ${name}: ${w}`);
       audit("settings language", JSON.stringify(next));
       return send(200, s.languageView(writable));
     }

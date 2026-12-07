@@ -57,7 +57,7 @@ export function savedChunks(s: Served): UIMessageChunk[] {
 }
 
 /** Builds the turn a saved answer is refreshed in, as the person it was made for: their access, nothing wider. */
-export function prewarmTurns(o: { hosts: Host[]; providers: Provider[]; router?: string; rules?: () => unknown; promptVersion?: () => string; sinks: UsageSink[] }): TurnFor {
+export function prewarmTurns(o: { hosts: Host[]; providers: Provider[]; router?: string; rules?: (pack: string) => unknown; promptVersion?: () => string; sinks: UsageSink[] }): TurnFor {
   return async (e: Entry) => {
     const h = o.hosts.find((x) => x.name === e.pack);
     // An entry kept before access was recorded is not refreshed: its scope is not known well enough to run as it.
@@ -80,7 +80,7 @@ export function prewarmTurns(o: { hosts: Host[]; providers: Provider[]; router?:
         question: e.question,
         firstTurn: true,
         picked: e.replyLang === "auto" ? undefined : e.replyLang,
-        rules: o.rules?.(),
+        rules: o.rules?.(h.name),
         promptVersion: o.promptVersion?.() ?? String(PROMPT_VERSION),
         readOnly: "a scheduled refresh does not change boards",
         builder,
