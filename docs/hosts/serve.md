@@ -62,7 +62,8 @@ server, with the board app. In the app, `/?example=<pack>&board=<board>` opens o
 
 Boards live in the store named by `store:`: in memory (the default, lost on restart), a DuckDB file, or Postgres.
 Boards a pack ships (`boards:` beside the pack) are everyone's to read and a maintainer's to change. A board someone
-makes is theirs, hidden until they share it. See [Rights](../access/rights.md#boards-have-owners).
+makes is theirs, hidden until they share it with people by name or with everyone. See
+[Rights](../access/rights.md#boards-have-owners).
 
 ## Embedding a board in another page
 

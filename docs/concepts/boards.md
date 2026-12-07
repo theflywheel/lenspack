@@ -59,7 +59,8 @@ So any renderer can draw any board, and a board copied between deployments carri
 ## Who owns a board
 
 The pack can ship boards of its own, which everyone may read and only maintainers change. A board someone makes is
-theirs: hidden until they share it, and read-only to others after, who may save a copy. Inside Superset, boards are
+theirs: hidden until they share it with people by name or with everyone, and read-only to those after, who may save
+a copy. Inside Superset, boards are
 Superset dashboards and follow Superset's own rights. See [Rights](../access/rights.md#boards-have-owners).
 
 ---

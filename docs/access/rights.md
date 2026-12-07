@@ -43,14 +43,44 @@ edit tools refuse, with a message the model passes on.
 
 ## Boards have owners
 
-- **A board someone makes is theirs.** Until they share it, nobody else sees it (404, as if it did not exist). Once
-  shared, others in the same tenant may read it and save a copy, not change it.
+- **A board someone makes is theirs.** Until they share it, nobody else sees it (404, as if it did not exist). They
+  share it with people by user name, with everyone signed in, or both; those it is shared with, in the same tenant,
+  may read it and save a copy, not change it. Only the owner is told who else it is shared with. See
+  [Sharing a board](#sharing-a-board).
 - **The pack's own boards**, from its board files, have no owner: everyone who may open the pack reads them, and only
   a maintainer changes them. A changed board file lands as a new version at the next start, so an edit made in the
   app stays in the history.
 - A board that the host keeps from a caller (a Superset dashboard they may not open) is neither listed nor opened.
 
 `boardRights()` in the policy package decides this from the caller and the board, for every host.
+
+## Sharing a board
+
+A board someone makes is theirs, and nobody else sees it until they share it. Its owner shares it with people by user
+name, with everyone signed in, or both. Everyone is off until the owner turns it on. Sharing gives view only: those
+it is shared with read the board and may save a copy (if they have the editor right); only the owner changes, shares
+or deletes it. Sharing stays within the tenant the board was made in: the same name in another tenant does not see
+it. A board the host keeps from someone (in Superset, a dashboard they may not open) stays hidden from them, however
+it is shared.
+
+- `POST /api/<pack>/<board>/share` with `{ "everyone": false, "people": ["bob", "carol"] }` replaces who the board is
+  shared with. Names are trimmed; the owner and repeats are dropped; at most 200 names. A user name matches whatever
+  its case: `Bob` and `bob` are one person, and the first spelling is kept. `{ "shared": true }`, from older clients,
+  shares with everyone and keeps the names; `{ "shared": false }` shares with nobody. The audit log records the
+  action with the everyone flag and the number of names.
+- Every board in a listing and a board response carries `shared`: shared with anyone at all. Its owner also gets
+  `everyone` and `people`. Anyone else gets `everyone` (shared with everyone, or with them by name) and `owner`,
+  never the other names. The board app lists such boards under **Shared with you**, and says which way each reached
+  them.
+- `GET /api/_people` lists names to share with, for editors only (403 for anyone else): people who have used a pack
+  the caller can open, and owners of boards there, in the caller's tenant, one entry per name whatever its case.
+  Lenspack has no user directory, so any other name may be typed too. Under `password` there is one user, so the list
+  is empty and sharing with everyone is what remains.
+- The board store keeps the names beside the board, not in its versions. In a database, `lenspack_boards.people`
+  holds them (JSON); the `shared` column is the everyone flag. A store from an earlier release gets the column at
+  start, and a board shared then stays shared with everyone.
+- The names to offer are kept in the board store too, so they outlast a restart: user names only, per pack and
+  tenant, in `lenspack_users` in a database (made at start). An earlier release ignores that table.
 
 ## Admin
 
@@ -101,7 +131,8 @@ The `boardEdits` switch, off, makes the chat answer questions only, for everyone
 
 ## Not built yet
 
-- Sharing a board with named people or groups, and read-only links.
+- More of per-board sharing ([#6](https://github.com/theflywheel/lenspack/issues/6)): editors other than the owner,
+  sharing with groups or roles, read-only links, and handing a board to another owner.
 
 ---
 

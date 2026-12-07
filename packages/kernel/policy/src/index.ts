@@ -483,22 +483,33 @@ export function matchesEntry(id: { user: string; userId?: string | number }, ent
 export const mayAdminister = (who: { roles?: readonly string[] }) => adminRights(who).administer;
 
 // The pack's own boards (no owner) are everyone's to read and a maintainer's
-// to change. A board someone made is theirs to change, and everyone's to read
-// once they share it: everyone in their tenant, as one user name may sign in
-// under two tenants. A board the host keeps from the caller (a dashboard they
-// may not view in Superset), or one outside the deployment's board scope (onlyBoards), is neither read nor changed,
-// whatever else holds. Where the deployment keeps edits to
+// to change. A board someone made is theirs to change, and readable by those
+// they share it with: everyone in their tenant, or the users they name in it,
+// as one user name may sign in under two tenants. A name matches whatever its
+// case. A store that says only `shared` means everyone. A board the host keeps
+// from the caller (a dashboard they may not view in Superset), or one outside the
+// deployment's board scope (onlyBoards), is neither read nor changed, whatever
+// else holds, its sharing included. Where the deployment keeps edits to
 // people's own boards (editScope), any other board is read-only to them, and `readOnly` says why.
+export const sameUser = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export function boardRights(who: Principal, b: Ownership & { id?: string }): { view: boolean; edit: boolean; readOnly?: string } {
   if (b.id !== undefined && (who.hiddenBoards?.includes(b.id) || !inBoardScope(who, b.id))) return { view: false, edit: false };
   const sameTenant = (b.tenant ?? "") === (who.tenant ?? "");
+  const sharedWith = (b.everyone ?? !!b.shared) || !!b.people?.some((p) => sameUser(p, who.user));
   const edit = b.owner ? b.owner === who.user && sameTenant && who.edit : !!who.maintain;
   const outOfScope = edit && !inEditScope(who, b.id);
   return {
-    view: !b.owner || (sameTenant && (!!b.shared || b.owner === who.user)),
+    view: !b.owner || (sameTenant && (sharedWith || b.owner === who.user)),
     edit: edit && !outOfScope,
     ...(outOfScope ? { readOnly: who.editScope!.why } : {}),
   };
+}
+
+/** A board as one caller is told of it: who it is shared with by name is for its owner only; others learn only whether it is shared with everyone. */
+export function sharingShown<B extends Ownership>(who: Principal, b: B): B {
+  if (!b.owner || (b.owner === who.user && (b.tenant ?? "") === (who.tenant ?? ""))) return b;
+  const { people: _people, ...rest } = b;
+  return rest as B;
 }
 
 // --- the deployment's own records -------------------------------------------------

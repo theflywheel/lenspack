@@ -252,7 +252,10 @@ export function packView(inner: BoardStore, name: string): BoardStore {
     },
     versions: async (id) => ((await own(id)) ? inner.versions(id) : []),
     revertTo: async (id, version) => ((await own(id)) ? inner.revertTo(id, version) : null),
-    share: async (id, shared) => ((await own(id)) ? inner.share(id, shared) : null),
+    share: async (id, to) => ((await own(id)) ? inner.share(id, to) : null),
+    // The boards are kept once for every pack, and so are the names that used them.
+    noteUser: (user, tenant) => inner.noteUser(user, tenant),
+    users: (tenant) => inner.users(tenant),
     async delete(id) {
       if (await own(id)) await inner.delete(id);
     },

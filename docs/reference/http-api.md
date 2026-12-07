@@ -24,6 +24,7 @@ Under `/api`, on the standalone server (`lenspack serve`, the demo) and, below i
 |---|---|
 | `GET /api` | the packs the caller may open, each with its boards, whether chat is on, the models, speech settings and, when signed in, `me` (`user`, `edit`, `maintain`, `usage`) |
 | `GET /api/<pack>` | the pack's description, instructions, boards and catalogue as the caller may see it |
+| `GET /api/_people` | names an editor may share a board with: `{ "people": ["…"] }`. `403` for anyone without the editor right |
 | `GET /api/<pack>/pack` | the pack file (`{ yaml }`); `403` for a caller some keys are hidden from |
 | `GET /api/<pack>/explain?q=<query JSON>` | compiles one query without running it: the native query it would send, or the refusal |
 | `POST /api/<pack>/boards` | a new board owned by the caller: `{ title?, config?, temporary? }` (temporary boards are for previews and evals, deleted after) |
@@ -36,7 +37,7 @@ Under `/api`, on the standalone server (`lenspack serve`, the demo) and, below i
 | `GET /api/<pack>/<board>/turn?key=<key>` | what one of the caller's own chat turns did, by the key its chat request sent: `{ version, turn: { state, from, to, changes, reply } }`, where `version` is the board's version now. `404` (still with `version`) when no turn is known under the key. See [Dashboard edits](../features/dashboard-edits.md#when-the-reply-is-cut-off) |
 | `POST /api/<pack>/<board>/ops` | applies edit operations: `{ "ops": [ … ] }`. See [Board format](board.md#edit-operations) |
 | `POST /api/<pack>/<board>/layout` | saves a dragged layout: `{ layout, summary? }` |
-| `POST /api/<pack>/<board>/share` | `{ "shared": true }` shares an owned board with others who may open the pack, `false` stops |
+| `POST /api/<pack>/<board>/share` | says who an owned board is shared with: `{ "everyone": true or false, "people": [user names] }`, replacing what it said before. The older `{ "shared": true }` shares with everyone, `false` with nobody. See [Sharing a board](../access/rights.md#sharing-a-board) |
 | `POST /api/<pack>/<board>/revert` | `{ "version": <n> }` restores a version as a new one |
 | `POST /api/<pack>/<board>/copy` | makes the caller's own copy, as they are shown it: `{ title? }` |
 | `DELETE /api/<pack>/<board>` | deletes an owned board |

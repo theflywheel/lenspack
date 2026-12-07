@@ -150,7 +150,7 @@ describe("packView", () => {
     expect((await nets.list()).map((b) => b.id)).toEqual(["superset-7"]);
     expect(await nets.get("superset-8")).toBeNull();
     expect(await nets.versions("superset-8")).toEqual([]);
-    expect(await nets.share("superset-8", true)).toBeNull();
+    expect(await nets.share("superset-8", { everyone: true, people: [] })).toBeNull();
     expect(await nets.patch({ id: "superset-8", ops: [{ op: "set_title", title: "x" }], catalogue: { dimensions: [], measures: [], entities: [] } as never })).toMatchObject({ ok: false });
     await expect(nets.replaceConfig({ id: "superset-8", config: (await inner.get("superset-8"))!.config })).rejects.toThrow(/no board/);
     await nets.delete("superset-8");

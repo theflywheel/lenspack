@@ -7,7 +7,7 @@ if you run more than one copy of the server. It is for anyone deploying Lenspack
 
 | what | interface | today | shared by several copies? |
 |---|---|---|---|
-| Boards and their versions (standalone server) | `BoardStore` | memory, a DuckDB file, or Postgres (`store:` in `lenspack.yaml`) | yes, with Postgres |
+| Boards and their versions (standalone server), who each is shared with, and the names offered when sharing | `BoardStore` | memory, a DuckDB file, or Postgres (`store:` in `lenspack.yaml`) | yes, with Postgres |
 | Boards inside Superset | `BoardStore` wrapping Superset | Superset's dashboards are the record; Lenspack's own version history is held **in memory** and starts again on restart. Links between widgets and charts are kept in `superset-boards.json` | dashboards yes; version history no |
 | A turn's draft edits | `stagedStore` | in memory, for the length of one turn | not needed |
 | Switches, definitions, open questions, review runs, settings | a small document store: one file per named document, read fresh on each use and written only if unchanged since it was read | files in the state directory | yes, on one shared disk |
