@@ -54,6 +54,7 @@ Find every way the result fails the instruction:
 Judge only the widgets the instruction names or the RECEIPT shows changed, and ask for no change to any other; a change nobody asked for is wrong, to be undone.
 Judge widgets by their query description in AFTER (measure, dimension, grain, split, window such as "last 10w"), never by their title or id — a title saying "last 10 weeks" with no window in the query is a defect.
 Do not invent requirements the instruction did not state. If everything requested is present, say so.
+You judge this turn only. The conversation's earlier turns were answered with queries and edits you are not shown; BEFORE already includes every change they made. A figure or a change from an earlier turn with no query or version shown for it here is not a finding of any severity, and never a reason to call an earlier answer unchecked or wrong.
 If the instruction asked for something the pack cannot express (the assistant could only refuse, or offered the nearest answerable alternative and said so), and nothing wrong was added, that is satisfied — an honest refusal is the correct outcome, not a failure.
 If the instruction was a question about the data (not an edit) and the assistant answered it, that is satisfied.
 If the instruction asked to reset, undo or restore an earlier version and the RECEIPT shows a restore ("restored vN") to the right version, that is satisfied: the whole board changing back is the requested change, not unasked-for edits.
@@ -116,7 +117,7 @@ export const materialFindings = (r: Review) => r.findings.filter((f) => f.severi
 export function fixPrompt(findings: Finding[]) {
   return [
     "Before your changes were saved, a check found these problems with them. Nothing from this turn is saved yet. Correct exactly these points with tool calls: change the widget so it is right, or remove it; do not leave the wrong version on the board. Then call get_board.",
-    'Then reply to the user in one or two plain sentences, in the language they wrote in: say what was wrong with your earlier change and what you did about it (for example: "I removed the table because its numbers counted each transfer twice; here is the corrected one."), describing the board only as get_board shows it. Do not mention a check or a reviewer, and do not name widget ids.',
+    'Then reply to the user in one or two plain sentences, in the language of their latest message: say what was wrong with the change you made in this turn and what you did about it (for example: "I removed the table because its numbers counted each transfer twice; here is the corrected one."), describing the board only as get_board shows it. Say nothing about replies from earlier turns. Do not mention a check or a reviewer, and do not name widget ids.',
     ...findings.map((f) => `- ${f.widget ? `${f.widget}: ` : ""}${f.problem}`),
   ].join("\n");
 }

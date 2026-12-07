@@ -21,7 +21,8 @@ export const MAX_OFFSET = 10000;
 // "a.b" and "a.b.c", not "a.bc").
 // segment: one of the values is a whole segment of a "|"-separated path
 // (a boundary path "KE|BOMET|SOTIK" has segment "BOMET", not "BOM").
-export const FILTER_OPS = ["eq", "neq", "in", "gte", "lte", "between", "contains", "subtree", "segment"] as const;
+// not_in: none of the values. Like neq, a row with no value is left out, on every source.
+export const FILTER_OPS = ["eq", "neq", "in", "not_in", "gte", "lte", "between", "contains", "subtree", "segment"] as const;
 
 const scalar = z.union([z.string(), z.number(), z.boolean()]);
 
@@ -63,7 +64,7 @@ const alsoMeasures = { measures: z.array(z.string()).min(1).max(11).optional() }
 // The source still computes every measure; these only combine its aggregated
 // answers: a change between consecutive time buckets, a rolling window, a
 // running total, one measure over another, and a summary of the buckets per
-// group. See docs/compute.md for what each does with zeros and gaps.
+// group. See docs/features/compute.md for what each does with zeros and gaps.
 export const COMPUTE_SUMMARIES = ["mean", "sum", "min", "max", "median", "last"] as const;
 export const computeStepSchema = z.discriminatedUnion("op", [
   // The measure over another measure, per group (and per time bucket), before any other step.
@@ -174,6 +175,8 @@ export const placementSchema = z.object({
   place: z.union([z.enum(["top", "bottom"]), z.string().regex(/^(after|below):.+$/)]).default("bottom"),
   width: placementWidth.default("half"),
   height: z.number().int().min(1).max(20).optional(),
+  /** On a board laid out in tabs: the tab the new widget goes on (its id). Absent: an anchor's tab, else the host decides. */
+  tab: z.string().min(1).max(80).optional(),
 });
 export type Placement = z.infer<typeof placementSchema>;
 
@@ -190,6 +193,8 @@ export const layoutItemSchema = z.object({
    * still sit beside it; the widget gives the room back and the new last one is widened.
    */
   fw: z.number().int().min(1).optional(),
+  /** On a board laid out in tabs: the tab the widget sits directly on (innermost), by the host's tab id. */
+  tab: z.string().min(1).max(80).optional(),
 });
 export type LayoutItem = z.infer<typeof layoutItemSchema>;
 
@@ -229,8 +234,9 @@ export const widgetSchema = z.preprocess(migrateKpi, z.discriminatedUnion("kind"
   z.object({
     ...baseWidget,
     kind: z.literal("text"),
-    // Rendered as a text node, never as markup: nothing in a config is ever
-    // interpreted as code, HTML or CSS.
+    // A short note in a small markdown subset (bold, italics, lists, code), drawn as
+    // elements, never as HTML: nothing in a config is ever interpreted as code, HTML
+    // or CSS. A board holds no URLs, so a link in a note is drawn as its text.
     body: z.string().max(2000),
   }),
 ]));
@@ -286,6 +292,17 @@ export const filterSchema = z.object({
 });
 export type Filter = z.infer<typeof filterSchema>;
 
+/** A tab id: the host's own ("TAB-k3Jd9"), or one Lenspack made ("TAB-lp-…"). */
+export const TAB_ID = /^TAB-[A-Za-z0-9_-]{1,60}$/;
+
+/** One tab of a host's layout: its id, its own title (not its parents'), and the tab it sits in, if any. */
+export const tabSchema = z.object({
+  id: z.string().regex(TAB_ID, "a tab id looks like TAB-abc123"),
+  title: z.string().min(1).max(80),
+  parent: z.string().regex(TAB_ID).optional(),
+});
+export type TabDef = z.infer<typeof tabSchema>;
+
 export const boardConfigSchema = z.object({
   version: z.literal(2),
   pack: z.string().min(1),
@@ -306,6 +323,11 @@ export const boardConfigSchema = z.object({
   layout: z.array(layoutItemSchema).default([]),
   widgets: z.record(z.string(), widgetSchema).default({}),
   filters: z.array(filterSchema).default([]),
+  /**
+   * A host's tabs, when its layout has them (Superset's TAB components), in reading order: outer before inner, each
+   * set of tabs left to right. Each widget's layout item names the tab it sits on. Absent: the board has no tabs.
+   */
+  tabs: z.array(tabSchema).optional(),
 });
 export type BoardConfig = z.infer<typeof boardConfigSchema>;
 

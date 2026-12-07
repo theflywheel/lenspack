@@ -7,7 +7,7 @@
 //   - a stub chat model, OpenAI-compatible, which calls the one tool a message names ("TOOL query {...}") and
 //     then says "done", so the chat's tools run exactly as asked without a real model;
 //   - a cut-off switch on the way from Lenspack to Superset (Lenspack's superset.url points at it), for the
-//     outage case.
+//     outage case, which can also answer Superset's own 404 for one route (a pod without the plugin, a misroute).
 //
 // Secrets (Superset's SECRET_KEY, the database and user passwords) are made fresh per run, handed to docker
 // through its environment (never on a command line), kept in a 0700 temporary folder, and removed with the
@@ -26,8 +26,11 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const plugin = fileURLToPath(new URL("../plugin/", import.meta.url));
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
-/** Every container the suite makes carries this label: `docker rm -f -v $(docker ps -aq --filter label=lenspack-access-suite)` clears leftovers. */
-export const LABEL = "lenspack-access-suite";
+/**
+ * Every container the suite makes carries this label: `docker rm -f -v $(docker ps -aq --filter label=lenspack-access-suite)`
+ * clears leftovers. LENSPACK_ACCESS_LABEL gives a run a label of its own, so clearing it leaves other runs on the machine alone.
+ */
+export const LABEL = process.env.LENSPACK_ACCESS_LABEL?.trim() || "lenspack-access-suite";
 export const PACK = "access";
 
 export type Fixtures = { datasets: { visits: number; stock: number }; dashboards: { a: number; b: number; c: number; t: number } };
@@ -84,9 +87,11 @@ export function http(base: string, method: string, path: string, o: { headers?: 
 /** A browser signed in to Superset as one user: its session cookie, and requests through Superset (to /lenspack/... and Superset's own API). */
 export class Session {
   private cookies = new Map<string, string>();
+  /** root: the path Superset runs under ("" at the root, "/superset" with SUPERSET_APP_ROOT); every path sent starts with it. */
   constructor(
     readonly superset: string,
     readonly user: string,
+    readonly root = "",
   ) {}
 
   private keep(res: Reply) {
@@ -99,7 +104,7 @@ export class Session {
 
   async send(method: string, path: string, o: { headers?: Record<string, string>; body?: string | object } = {}) {
     const cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
-    const res = await http(this.superset, method, path, { ...o, headers: { ...(cookie ? { cookie } : {}), ...o.headers } });
+    const res = await http(this.superset, method, `${this.root}${path}`, { ...o, headers: { ...(cookie ? { cookie } : {}), ...o.headers } });
     this.keep(res);
     return res;
   }
@@ -117,10 +122,32 @@ export class Session {
     return this;
   }
 
+  /** The session's cookies, for a browser signed in as the same user (openPage). */
+  cookieList() {
+    const { hostname } = new URL(this.superset);
+    return [...this.cookies].map(([name, value]) => ({ name, value, domain: hostname, path: "/" }));
+  }
+
   /** A request to Lenspack through Superset's /lenspack route. */
   lp(method: string, path: string, body?: object) {
     return this.send(method, `/lenspack/${path.replace(/^\//, "")}`, body === undefined ? {} : { body });
   }
+}
+
+/**
+ * A headless browser signed in as the session's user, on a Superset page: the overlay and the chat run as they do for a
+ * person. Playwright's Chromium (`pnpm exec playwright install --only-shell chromium`), or the one LENSPACK_CHROMIUM
+ * names.
+ */
+export async function openPage(session: Session, path: string) {
+  const { chromium } = await import("playwright");
+  const executablePath = process.env.LENSPACK_CHROMIUM || undefined;
+  const browser = await chromium.launch(executablePath ? { executablePath } : {});
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  await context.addCookies(session.cookieList());
+  const page = await context.newPage();
+  await page.goto(`${session.superset}${path}`);
+  return { page, close: () => browser.close() };
 }
 
 /** reuse: set when the reply came from a saved answer (which tier, and which saved entry). */
@@ -182,12 +209,21 @@ function stubModel(): { server: Server; calls: () => number } {
   return { server, calls: () => calls };
 }
 
-/** Lenspack's way to Superset, with a switch that cuts it (every request's connection reset), for the outage case. */
-function cutOff(target: string): { server: Server; cut: (on: boolean) => void } {
+/**
+ * Lenspack's way to Superset, with a switch that cuts it (every request's connection reset), for the outage case, and
+ * one that answers a path as Superset answers a route it doesn't have (404, "Not found").
+ */
+function cutOff(target: string): { server: Server; cut: (on: boolean) => void; missing: (path: string | null) => void } {
   let down = false;
+  let gone: string | null = null;
   const { hostname, port } = new URL(target);
   const server = createServer((req, res) => {
     if (down) return req.socket.destroy();
+    if (gone && new URL(req.url ?? "/", "http://x").pathname.endsWith(gone)) {
+      req.resume();
+      res.writeHead(404, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ message: "Not found" }));
+    }
     const up = request({ hostname, port, path: req.url, method: req.method, headers: req.headers }, (r) => {
       res.writeHead(r.statusCode ?? 502, r.headers);
       r.pipe(res);
@@ -195,13 +231,15 @@ function cutOff(target: string): { server: Server; cut: (on: boolean) => void } 
     up.on("error", () => res.destroy());
     req.pipe(up);
   });
-  return { server, cut: (on) => (down = on) };
+  return { server, cut: (on) => (down = on), missing: (path) => (gone = path) };
 }
 
 const listen = (s: Server) => new Promise<number>((resolve) => s.listen(0, "127.0.0.1", () => resolve((s.address() as AddressInfo).port)));
 
 export type Stack = {
   version: string;
+  /** The path Superset runs under: "" at the root, else what SUPERSET_APP_ROOT says ("/superset"). */
+  appRoot: string;
   superset: string;
   lenspack: string;
   fixtures: Fixtures;
@@ -213,15 +251,36 @@ export type Stack = {
   modelCalls: () => number;
   /** Cuts (true) or restores (false) Lenspack's way to Superset. */
   cut: (on: boolean) => void;
+  /** Answers this Superset path (below its root) with Superset's own 404 on Lenspack's way to Superset, or no longer (null). */
+  missingRoute: (path: string | null) => void;
+  /** Scans (sequential and index) of each data table so far, from Postgres's own statistics: proof of what ran. */
+  tableScans: () => Record<string, number>;
   /** Turns Superset's dashboard roles (DASHBOARD_RBAC) on or off, without a restart (superset_config.py). */
   dashboardRbac: (on: boolean) => void;
   /** A session signed in to Superset as this fixture user. */
   as: (user: string) => Promise<Session>;
+  /** Gives a fixture user one more Superset role, as a Superset Admin would in Superset's own user list. */
+  giveRole: (user: string, role: string) => void;
+  /**
+   * Stops Lenspack and starts it again on the same port and state, with these lines added to its superset.yaml
+   * (none: the suite's own config). Superset sessions stay signed in.
+   */
+  restartLenspack: (extraYaml?: string[]) => Promise<void>;
   stop: () => Promise<void>;
 };
 
 /** Starts the stack for one Superset version (an apache/superset image tag). */
-export async function startStack(version: string, o: { lenspackEnv?: Record<string, string> } = {}): Promise<Stack> {
+export async function startStack(
+  version: string,
+  o: {
+    lenspackEnv?: Record<string, string>;
+    /** Variables for Superset's container (the plugin reads LENSPACK_PATH and LENSPACK_BRAND_NAME there). */
+    supersetEnv?: Record<string, string>;
+    /** Superset under a path of its host (SUPERSET_APP_ROOT, Superset 6.1). */
+    appRoot?: string;
+  } = {},
+): Promise<Stack> {
+  const appRoot = (o.appRoot ?? "").replace(/\/+$/, "");
   const tag = `lpacc-${version.replace(/\W/g, "")}-${process.pid}-${randomBytes(3).toString("hex")}`;
   const dir = mkdtempSync(join(tmpdir(), "lenspack-access-suite-"));
   const secrets = { SUPERSET_SECRET_KEY: randomBytes(32).toString("hex"), POSTGRES_PASSWORD: randomBytes(16).toString("hex"), LP_USER_PASSWORD: randomBytes(16).toString("hex") };
@@ -270,6 +329,8 @@ export async function startStack(version: string, o: { lenspackEnv?: Record<stri
         "-e", "SUPERSET_CONFIG_PATH=/access/superset_config.py", "-e", "PYTHONPATH=/plugin:/access",
         "-e", `LENSPACK_INTERNAL_URL=${lenspack}`, "-e", "SUPERSET_BIND_ADDRESS=127.0.0.1", "-e", `SUPERSET_PORT=${ssPort}`,
         "-e", "SERVER_THREADS_AMOUNT=20", "-e", "GUNICORN_TIMEOUT=120",
+        ...(appRoot ? ["-e", `SUPERSET_APP_ROOT=${appRoot}`] : []),
+        ...Object.entries(o.supersetEnv ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
         "-v", `${plugin}:/plugin:ro`, "-v", `${here}:/access:ro`,
         `apache/superset:${version}`, "sh", "-c", script,
       ],
@@ -284,50 +345,74 @@ export async function startStack(version: string, o: { lenspackEnv?: Record<stri
       const line = /^LP_FIXTURES (.+)$/m.exec(logs.stdout)?.[1];
       const state = docker(["inspect", "-f", "{{.State.Running}}", containers[1]!]).stdout.trim();
       if (state !== "true") throw new Error(`Superset ${version} stopped while starting:\n${(logs.stdout + logs.stderr).split("\n").slice(-40).join("\n")}`);
-      if (line && (await http(superset, "GET", "/health").catch(() => null))?.status === 200) fixtures = JSON.parse(line) as Fixtures;
+      if (line && (await http(superset, "GET", `${appRoot}/health`).catch(() => null))?.status === 200) fixtures = JSON.parse(line) as Fixtures;
       else if (Date.now() > until) throw new Error(`Superset ${version} was not up in 10 minutes`);
       else await sleep(2000);
     }
 
     // Lenspack, with nothing but what it needs in its environment: no model keys, and no host policy (the default is under test).
-    writeFileSync(
-      join(dir, "superset.yaml"),
-      [
-        `superset: { url: "http://127.0.0.1:${wayPort}" }`,
+    const logFile = join(dir, "lenspack.log");
+    const log = () => readFileSync(logFile, "utf8");
+    const startLenspack = async (extraYaml: string[] = []) => {
+      // An extra line for a key the suite's own config has (overlay:) takes its place.
+      const given = new Set(extraYaml.map((l) => /^(\w+):/.exec(l)?.[1]).filter(Boolean));
+      const base = [
+        `superset: { url: "http://127.0.0.1:${wayPort}${appRoot}" }`,
         "datasets: [visits, stock]",
-        `dashboards: [${fixtures.dashboards.a}, ${fixtures.dashboards.b}, ${fixtures.dashboards.c}]`,
+        `dashboards: [${fixtures!.dashboards.a}, ${fixtures!.dashboards.b}, ${fixtures!.dashboards.c}]`,
         `overlay: { pack: ${PACK} }`,
         "host: 127.0.0.1",
         `port: ${lpPort}`,
         "publicPath: /lenspack",
         `state: ${join(dir, "state", "superset-boards.json")}`,
-        "",
-      ].join("\n"),
-    );
-    const out = openSync(join(dir, "lenspack.log"), "a");
-    child = spawn(join(root, "node_modules", ".bin", "tsx"), ["--tsconfig", "tsconfig.base.json", "packages/hosts/superset/bin/serve.ts", join(dir, "superset.yaml")], {
-      cwd: root,
-      stdio: ["ignore", out, out],
-      env: {
-        PATH: process.env.PATH ?? "/usr/bin:/bin",
-        HOME: dir,
-        SUPERSET_ADMIN_USERNAME: "lp_admin",
-        SUPERSET_ADMIN_PASSWORD: secrets.LP_USER_PASSWORD,
-        LENSPACK_LLM_PROVIDERS: JSON.stringify([{ name: "stub", model: "stub", baseUrl: `http://127.0.0.1:${stubPort}/v1`, apiKey: "stub" }]),
-        ...o.lenspackEnv,
-      },
-    });
-    const log = () => readFileSync(join(dir, "lenspack.log"), "utf8");
-    for (const until = Date.now() + 180_000; ; ) {
-      if (child.exitCode !== null) throw new Error(`Lenspack exited while starting:\n${log().split("\n").slice(-30).join("\n")}`);
-      if (log().includes(`http://127.0.0.1:${lpPort}/`)) break;
-      if (Date.now() > until) throw new Error(`Lenspack was not up in 3 minutes:\n${log().split("\n").slice(-30).join("\n")}`);
-      await sleep(500);
-    }
+      ].filter((l) => !given.has(/^(\w+):/.exec(l)?.[1]));
+      writeFileSync(join(dir, "superset.yaml"), [...base, ...extraYaml, ""].join("\n"));
+      const out = openSync(logFile, "a");
+      // Ready once this start's own "listening" line is in the log, not an earlier start's.
+      const from = (() => {
+        try {
+          return log().length;
+        } catch {
+          return 0;
+        }
+      })();
+      const started = spawn(join(root, "node_modules", ".bin", "tsx"), ["--tsconfig", "tsconfig.base.json", "packages/hosts/superset/bin/serve.ts", join(dir, "superset.yaml")], {
+        cwd: root,
+        stdio: ["ignore", out, out],
+        env: {
+          PATH: process.env.PATH ?? "/usr/bin:/bin",
+          HOME: dir,
+          SUPERSET_ADMIN_USERNAME: "lp_admin",
+          SUPERSET_ADMIN_PASSWORD: secrets.LP_USER_PASSWORD,
+          // Priced (per million tokens, high enough to show in cents), so spend and the budget can be checked.
+          LENSPACK_LLM_PROVIDERS: JSON.stringify([{ name: "stub", model: "stub", baseUrl: `http://127.0.0.1:${stubPort}/v1`, apiKey: "stub", pricing: { input: 1000, output: 1000 } }]),
+          ...o.lenspackEnv,
+        },
+      });
+      child = started;
+      for (const until = Date.now() + 180_000; ; ) {
+        if (started.exitCode !== null) throw new Error(`Lenspack exited while starting:\n${log().split("\n").slice(-30).join("\n")}`);
+        if (log().slice(from).includes(`http://127.0.0.1:${lpPort}/`)) break;
+        if (Date.now() > until) throw new Error(`Lenspack was not up in 3 minutes:\n${log().split("\n").slice(-30).join("\n")}`);
+        await sleep(500);
+      }
+    };
+    const stopLenspack = async () => {
+      if (!child || child.exitCode !== null) return;
+      const running = child;
+      running.kill("SIGTERM");
+      await Promise.race([new Promise((r) => running.once("exit", r)), sleep(5000)]);
+      if (running.exitCode === null) {
+        running.kill("SIGKILL");
+        await new Promise((r) => running.once("exit", r));
+      }
+    };
+    await startLenspack();
 
     const identityKey = createHmac("sha256", secrets.SUPERSET_SECRET_KEY).update("lenspack-identity-v1").digest("hex");
     return {
       version,
+      appRoot,
       superset,
       lenspack,
       fixtures,
@@ -335,11 +420,36 @@ export async function startStack(version: string, o: { lenspackEnv?: Record<stri
       log,
       modelCalls: stub.calls,
       cut: way.cut,
+      missingRoute: way.missing,
+      tableScans: () => {
+        const r = docker(["exec", containers[0]!, "psql", "-U", "lp", "-d", "data", "-tAF", "\t", "-c", "SELECT relname, seq_scan + coalesce(idx_scan, 0) FROM pg_stat_user_tables ORDER BY relname"]);
+        if (r.status) throw new Error(`could not read Postgres's table statistics: ${r.stderr.trim()}`);
+        return Object.fromEntries(r.stdout.trim().split("\n").filter(Boolean).map((l) => { const [t, n] = l.split("\t"); return [t!, Number(n)]; }));
+      },
       dashboardRbac: (on) => {
         const r = docker(["exec", containers[1]!, "sh", "-c", on ? "rm -f /tmp/lp-dashboard-rbac-off" : "touch /tmp/lp-dashboard-rbac-off"]);
         if (r.status) throw new Error(`could not turn dashboard roles ${on ? "on" : "off"}: ${r.stderr.trim()}`);
       },
-      as: (user) => new Session(superset, user).signIn(secrets.LP_USER_PASSWORD),
+      as: (user) => new Session(superset, user, appRoot).signIn(secrets.LP_USER_PASSWORD),
+      giveRole: (user, role) => {
+        const py = [
+          "import sys",
+          "from superset.app import create_app",
+          "app = create_app()",
+          "with app.app_context():",
+          "    from superset.extensions import db, security_manager as sm",
+          "    u, r = sm.find_user(username=sys.argv[1]), sm.find_role(sys.argv[2])",
+          "    assert u and r, 'no such user or role'",
+          "    u.roles = [*u.roles, r]",
+          "    db.session.commit()",
+        ].join("\n");
+        const r = docker(["exec", "-e", "PYTHONWARNINGS=ignore", containers[1]!, "/app/.venv/bin/python", "-c", py, user, role]);
+        if (r.status) throw new Error(`could not give ${user} the role ${role}: ${r.stderr.trim().split("\n").slice(-3).join(" ")}`);
+      },
+      restartLenspack: async (extraYaml = []) => {
+        await stopLenspack();
+        await startLenspack(extraYaml);
+      },
       stop,
     };
   } catch (e) {

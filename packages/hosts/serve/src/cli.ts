@@ -10,9 +10,11 @@ import { buildBoard, seedBoards } from "./app";
 import { type AuditEvent, auditFileSince, fileAudit, rotatingAudit } from "./audit";
 import { authFrom, effectiveAuth, principalOf } from "./auth";
 import { adminSettings } from "./admin";
+import { limitCounter, limitSettings, limitsLine } from "./limits";
+import { brandSettings } from "./brand";
 import { cacheRoutes } from "./reuse";
-import { fileTelemetry, staticItems } from "./telemetry";
-import { explainFrom, openConfig, readConfig, resolveSecrets } from "./config";
+import { fileTelemetry, staticFields } from "./telemetry";
+import { explainFrom, openConfig, openSources, readConfig, readSourcesConfig, resolveSecrets } from "./config";
 import { exportFrom } from "./export";
 import { hashPassword } from "./password";
 import { startRuntime } from "./runtime";
@@ -22,6 +24,9 @@ const USAGE = `lenspack <command>
   serve  --config lenspack.yaml [--port 8787]   the board API (and --ui dir, LENSPACK_UI, or ui: in the config);
                                                 the command may be left out: lenspack --config lenspack.yaml
   superset --config superset.yaml               the chat inside Apache Superset (@lenspack/superset)
+  query-check --config superset.yaml [--cap 300] [--url …] [--username …] [--json]
+                                                before go-live: every query shape the pack allows, compiled by
+                                                Superset WITHOUT running it, read for risky SQL; exit 1 on danger
   check  --config lenspack.yaml                 draw every board against its source; exit 1 on any error
   sources --config lenspack.yaml [--source s]   what each source holds: tables or indexes, fields, types, rows
   hash-password                                 a scrypt hash of the password on stdin, for LENSPACK_ADMIN_PASSWORD_HASH
@@ -56,7 +61,7 @@ async function main() {
       const openedByEnv = !adapter && config.auth?.kind !== "none";
       const host = flag("host") ?? (openedByEnv ? "127.0.0.1" : (config.host ?? (adapter ? "0.0.0.0" : "127.0.0.1")));
       if (!adapter) console.warn(`lenspack: auth is \`none\`: anyone who reaches ${host}:${port} may read and edit every board`);
-      // Saved answers, when the config asks for them (docs/caching.md).
+      // Saved answers, when the config asks for them (docs/features/saved-answers.md).
       const { file: cacheFile, ...cacheConfig } = typeof config.cache === "object" ? config.cache : {};
       // With state: the server's switches, the admins' definitions, open questions and the daily review, and the admin
       // panel at /_lenspack/admin/ for admins (with the saved answers' routes at /_lenspack/cache). The audit log goes
@@ -67,17 +72,22 @@ async function main() {
       const audit = auditFile ? fileAudit(auditFile) : monthly?.audit;
       const auditLog = audit ? { audit } : null;
       const events: ((from: Date) => AuditEvent[]) | undefined = auditFile ? auditFileSince(auditFile) : monthly ? (from) => monthly.since(from) : undefined;
-      const admin = stateDir ? adminSettings(stateDir, { features: config.features as never, cache: cacheConfig as never, queue: config.queue }) : null;
+      const admin = stateDir ? adminSettings(stateDir, { features: config.features as never, cache: cacheConfig as never, queue: config.queue, brand: config.brand, limits: config.limits }) : null;
+      // What the assistant is called: with state, the admin panel may change it; without, the config and LENSPACK_BRAND_* alone.
+      const brand = admin ? admin.brand : brandSettings({ config: config.brand, settings: null });
       const log = (m: string) => console.error(`lenspack: ${m}`);
       const review = admin && stateDir ? admin.review({ stateDir, hosts, events, audit, prefix: "/_lenspack", adminName: "admin", title: config.ui && typeof config.ui === "object" ? config.ui.title : undefined, log }) : null;
       // With state, saved answers follow the panel's switch and settings; without, the config's settings alone.
       const cache = cacheSettings(null, cacheConfig);
       const reuse = config.cache ? (admin ? admin.reuse : reuseLayer({ store: resolve(dir, cacheFile ?? "reuse.json"), settings: () => ({ ...cache.get(), on: true }), log })) : undefined;
       const gate = admin ? admin.gate : localTurnGate(queueSettings(null, config.queue).get);
+      // Per-person question limits (docs/features/limits.md): with state, today's counts outlive a restart; without, memory only.
+      const limits = admin ? admin.limitCounts : limitCounter({ limits: limitSettings(null, config.limits?.perUser).get, log });
+      log(admin ? admin.limitsLine() : `${limitsLine(limitSettings(null, config.limits?.perUser).get())}${limits.on() ? "; counts kept in memory (no state: directory)" : ""}`);
       const cachePage = reuse ? cacheRoutes({ prefix: "/_lenspack", reuse, queue: gate, audit: auditLog ?? null, adminName: "admin" }) : null;
-      // Usage telemetry, when the config has a telemetry: section (docs/telemetry.md).
+      // Usage telemetry, when the config has a telemetry: section (docs/features/telemetry.md).
       const tc = config.telemetry;
-      const telemetry = tc ? fileTelemetry(resolve(dir, tc.dir), { retentionDays: () => tc.retentionDays, items: staticItems(tc), context: () => config.context ?? {} }).telemetry : undefined;
+      const telemetry = tc ? fileTelemetry(resolve(dir, tc.dir), { retentionDays: () => tc.retentionDays, fields: staticFields(tc), context: () => config.context ?? {} }).telemetry : undefined;
       const open = principalOf({ user: "local", roles: ["admin"], edit: true, maintain: true, usage: true });
       startRuntime({
         hosts,
@@ -87,7 +97,7 @@ async function main() {
         // With usage: in the config, every model call is also kept in a file that outlives the process.
         usageFile: config.usage ? resolve(dir, config.usage) : undefined,
         budget: config.budget,
-        app: { ui, page, auth: adapter, rights, audit, historyTurns: config.historyTurns, reuse, queue: gate, explain: () => explainFrom(config.explain), export: exportFrom(config.export), ...(telemetry ? { telemetry } : {}), ...(admin && review ? { review: admin.app.review, definitions: review.turn } : {}) },
+        app: { ui, page, auth: adapter, rights, audit, historyTurns: config.historyTurns, reuse, queue: gate, limits, explain: () => explainFrom(config.explain), export: exportFrom(config.export), brand: brand.get, ...(telemetry ? { telemetry } : {}), ...(admin && review ? { review: admin.app.review, definitions: review.turn } : {}) },
         log,
         routes: (rt) => {
           if (!review && !cachePage) return () => {};
@@ -115,6 +125,16 @@ async function main() {
           void review?.start();
         },
       });
+      return;
+    }
+    case "query-check": {
+      const superset = "@lenspack/superset/server";
+      const { querySafetyCheck } = (await import(superset)) as { querySafetyCheck(file: string, o: { cap?: number; url?: string; username?: string }): Promise<{ report: unknown; text: string; dangerous: boolean }> };
+      const cap = flag("cap") ? Number(flag("cap")) : undefined;
+      if (cap !== undefined && (!Number.isInteger(cap) || cap < 1)) throw new Error("--cap is a whole number of query shapes");
+      const r = await querySafetyCheck(flag("config") ?? "superset.yaml", { cap, url: flag("url"), username: flag("username") });
+      console.log(args.includes("--json") ? JSON.stringify(r.report, null, 2) : r.text);
+      process.exitCode = r.dangerous ? 1 : 0;
       return;
     }
     case "superset": {
@@ -145,8 +165,9 @@ async function main() {
       process.exit(failed ? 1 : 0);
     }
     case "sources": {
-      const { config, dir } = readConfig(flag("config") ?? "lenspack.yaml");
-      const { sources, close } = await openConfig(config, dir);
+      // Only the connections: this is the step before a pack exists.
+      const { config, dir } = readSourcesConfig(flag("config") ?? "lenspack.yaml");
+      const { sources, close } = await openSources(config, dir);
       const only = flag("source");
       for (const [name, connector] of sources) {
         if (only && name !== only) continue;

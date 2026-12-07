@@ -9,12 +9,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { type Identity, signIdentity } from "../src/identity";
 import { type Position, layoutProblems, reachable } from "../src/layout";
-import { type ChatResult, PACK, type Session, type Stack, http, readChat, startStack } from "./stack";
+import { type ChatResult, PACK, type Session, type Stack, http, openPage, readChat, startStack } from "./stack";
 
 const VISITS = { North: 3, South: 4, East: 8, West: 16 };
 const STOCK = { North: 32, South: 64, East: 128, West: 256 };
 const ALL_MEASURES = ["stock_count", "stock_total", "visit_count", "visit_total"];
-const USERS = ["lp_admin", "lp_owner", "lp_viewer", "lp_partial", "lp_north", "lp_inlist", "lp_complex", "lp_templ", "lp_rbac", "lp_rbac_off", "lp_noroles", "lp_outage"] as const;
+const USERS = ["lp_admin", "lp_owner", "lp_viewer", "lp_partial", "lp_north", "lp_inlist", "lp_complex", "lp_templ", "lp_rbac", "lp_rbac_off", "lp_noroles", "lp_outage", "lp_misroute", "lp_lensadmin", "lp_lensuser", "lp_reader", "lp_alpha"] as const;
 type User = (typeof USERS)[number];
 
 const READ_ONLY = /can view this dashboard but not edit it in Superset/;
@@ -46,6 +46,8 @@ export function accessSuite(version: string) {
     const signed = (over: Partial<Identity>, key = stack.identityKey) => signIdentity({ u: "lp_viewer", a: false, r: ["Gamma", "lp_stock", "lp_visits"], t: Math.floor(Date.now() / 1000), ...over }, key);
     const direct = (method: string, path: string, header?: string, body?: object) => http(stack.lenspack, method, path, { headers: header ? { "x-lenspack-identity": header } : {}, ...(body ? { body } : {}) });
     const dashboardTitle = async (id: number) => (await s.lp_admin.send("GET", `/api/v1/dashboard/${id}`)).json.result.dashboard_title as string;
+    /** The personal dashboards a user has (the panel's list). */
+    const mine = async (who: User) => ((await s[who].lp("GET", "_superset/my")).json.dashboards as { dashboard: number }[]).map((d) => d.dashboard);
     const widgetOps = (widgets: [string, string, string][]) => ({
       ops: widgets.map(([id, title, measure]) => ({ op: "add_widget", id, widget: { title, kind: "chart", chart: "bar", query: { kind: "breakdown", dimension: "region", measure } }, placement: { place: "bottom", width: "half" } })),
     });
@@ -74,6 +76,36 @@ export function accessSuite(version: string) {
         expect(stack.log()).toMatch(/host policy superset/);
         expect(stack.log()).not.toMatch(/host policy off/);
       });
+    });
+
+    describe("query safety", () => {
+      it("dry-runs every query shape the pack allows with Superset compiling the SQL and the database running none", async () => {
+        const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        // Postgres counts a backend's scans when it next goes idle (within about 10 s): first see a real query counted.
+        const before = stack.tableScans();
+        expect((await s.lp_admin.lp("GET", `api/${PACK}/${A}/data`)).status).toBe(200);
+        let after = before;
+        for (let i = 0; i < 30 && (after.visits ?? 0) + (after.stock ?? 0) === (before.visits ?? 0) + (before.stock ?? 0); i++) await sleep(1000), (after = stack.tableScans());
+        expect((after.visits ?? 0) + (after.stock ?? 0)).toBeGreaterThan((before.visits ?? 0) + (before.stock ?? 0));
+        // Settled: nothing else is reading the tables.
+        let quiet = stack.tableScans();
+        for (let i = 0; i < 5; i++) {
+          await sleep(12_000);
+          const again = stack.tableScans();
+          if (JSON.stringify(again) === JSON.stringify(quiet)) break;
+          quiet = again;
+        }
+        const r = await s.lp_admin.lp("POST", "_superset/settings/query-safety/dry-run", {});
+        expect(r.status, r.text).toBe(200);
+        expect(r.json.shapes).toBeGreaterThan(10);
+        expect(r.json.compiled).toBeGreaterThan(10);
+        expect(r.json.errors).toEqual([]);
+        expect(r.json.findings.filter((f: { level: string }) => f.level === "danger").map((f: { what: string; message: string }) => `${f.what}: ${f.message}`)).toEqual([]);
+        await sleep(12_000);
+        expect(stack.tableScans()).toEqual(quiet);
+        // Admins only.
+        expect((await s.lp_viewer.lp("POST", "_superset/settings/query-safety/dry-run", {})).status).toBe(403);
+      }, 240_000);
     });
 
     describe("viewing", () => {
@@ -275,6 +307,75 @@ export function accessSuite(version: string) {
       });
     });
 
+    // What a person sees: a headless browser on the dashboard, the overlay's chat asked to remove a chart. The page must
+    // match the saved dashboard afterwards without a reload, also when the reply is cut off after the turn has
+    // already removed the chart (the browser drops the connection once the server has finished).
+    describe("the open page after a chat edit", () => {
+      it("drops a removed chart without a reload, and says so plainly when the reply was cut off on its way", async () => {
+        const copied = await s.lp_admin.lp("POST", `_superset/my/dashboards?dashboard=${stack.fixtures.dashboards.a}`, { copy: true });
+        expect(copied.status, copied.text).toBe(200);
+        const dash = copied.json.dashboard as number;
+        const board = `superset-${dash}`;
+        let browser: Awaited<ReturnType<typeof openPage>> | null = null;
+        try {
+          // A third chart, so the dashboard is never left empty.
+          const kpi = await s.lp_admin.lp("POST", `api/${PACK}/${board}/ops`, { ops: [{ op: "add_widget", id: "stock_kpi", widget: { title: "Stock total", kind: "kpi", query: { kind: "value", measure: "stock_total" } }, placement: { place: "bottom", width: "quarter" } }] });
+          expect(kpi.json, kpi.text).toMatchObject({ ok: true });
+          const widgets = (await s.lp_admin.lp("GET", `api/${PACK}/${board}`)).json.board.config.widgets as Record<string, { title: string }>;
+          const idOf = (title: string) => Object.entries(widgets).find(([, w]) => w.title === title)![0];
+          browser = await openPage(s.lp_admin, `/superset/dashboard/${dash}/`);
+          const { page } = browser;
+          const shown = () => page.evaluate(() => (document.querySelector(".dashboard-content") as HTMLElement | null)?.innerText ?? "");
+          const charts = () => page.evaluate(() => document.querySelectorAll(".dashboard-content .anchor-link-container[id^='CHART-']").length);
+          await page.waitForFunction(() => document.querySelectorAll(".dashboard-content .anchor-link-container[id^='CHART-']").length === 3, null, { timeout: 60_000 });
+          expect(await shown()).toContain("Stock by region");
+          // Set on the page now: a reload would lose it.
+          await page.evaluate(() => ((window as unknown as { __samePage: boolean }).__samePage = true));
+          const samePage = () => page.evaluate(() => (window as unknown as { __samePage?: boolean }).__samePage === true);
+          await page.click(".lpo-btn");
+          await page.waitForSelector(".lpc-in");
+          const ask = async (words: string) => {
+            await page.fill(".lpc-in", words);
+            await page.click(".lpc-go");
+          };
+
+          // The reply arrives: the chart goes from the page, in place.
+          await ask(`TOOL remove_widget ${JSON.stringify({ id: idOf("Stock by region") })}`);
+          await page.waitForFunction(() => document.querySelectorAll(".dashboard-content .anchor-link-container[id^='CHART-']").length === 2, null, { timeout: 30_000 });
+          expect(await shown()).not.toContain("Stock by region");
+          expect(await samePage()).toBe(true);
+
+          // The reply is cut off after the server has removed the chart (as when a phone changes networks): the chat
+          // finds out, says so, and the chart goes from the page all the same. Nothing is sent again.
+          let chatPosts = 0;
+          await page.route(
+            (u) => /\/chat$/.test(u.pathname),
+            async (route) => {
+              chatPosts++;
+              await (await route.fetch()).text();
+              await route.abort("connectionreset");
+            },
+          );
+          await ask(`TOOL remove_widget ${JSON.stringify({ id: idOf("Visits by region") })}`);
+          await page.waitForFunction(() => document.querySelector(".lpo-panel")?.textContent?.includes("Your change was made"), null, { timeout: 30_000 });
+          const notes = await page.evaluate(() => Array.from(document.querySelectorAll(".lpc-note")).map((n) => n.textContent));
+          expect(notes.at(-1)).toBe("Your change was made: removed “Visits by region”. The connection dropped before the reply finished.");
+          await page.waitForFunction(() => document.querySelectorAll(".dashboard-content .anchor-link-container[id^='CHART-']").length === 1, null, { timeout: 30_000 });
+          expect(await shown()).not.toContain("Visits by region");
+          expect(await shown()).toContain("Stock total");
+          expect(await charts()).toBe(1);
+          expect(await samePage()).toBe(true);
+          expect(await page.locator(".lpc-note.bad").count()).toBe(0);
+          expect(chatPosts).toBe(1);
+          const after = JSON.parse((await s.lp_admin.send("GET", `/api/v1/dashboard/${dash}`)).json.result.position_json) as Position;
+          expect(Object.values(after).filter((c: any) => c?.type === "CHART" && reachable(after).has(c.id))).toHaveLength(1);
+        } finally {
+          await browser?.close();
+          await s.lp_admin.lp("POST", "_superset/my/dashboards/delete", { dashboard: dash });
+        }
+      });
+    });
+
     describe("data", () => {
       const catalogue = async (who: User) => (await s[who].lp("GET", `api/${PACK}`)).json as { catalogue: { measures: { key: string }[]; dimensions: { key: string }[]; entities: { key: string }[] }; accessNotice?: string };
       const measures = async (who: User) => sorted((await catalogue(who)).catalogue.measures.map((m) => m.key));
@@ -393,7 +494,7 @@ export function accessSuite(version: string) {
         try {
           const c = await catalogue("lp_outage");
           expect(c.catalogue.measures).toEqual([]);
-          expect(c.accessNotice).toMatch(/could not check your Superset access/);
+          expect(c.accessNotice).toMatch(/Superset access could not be checked/);
           const d = (await s.lp_outage.lp("GET", `api/${PACK}/${A}/data`)).json;
           expect([d.visits_by_region.rows, d.stock_by_region.rows]).toEqual([[], []]);
           const r = await chat("lp_outage", A, "query", BREAKDOWN("visit_total"));
@@ -404,14 +505,38 @@ export function accessSuite(version: string) {
         expect(await measures("lp_outage")).toEqual(ALL_MEASURES);
         expect(byGroup(toolOutput(await chat("lp_outage", A, "query", BREAKDOWN("visit_total"))).rows)).toEqual(VISITS);
       });
+
+      it("refuses, never answers, while Superset answers 404 for the access route, and forgets it once the route is back", async () => {
+        // A Superset pod without the plugin, or a path prefix sending the request elsewhere, in the middle of a run.
+        stack.missingRoute("/api/v1/lenspack/access");
+        try {
+          // lp_misroute may not read stock: asked about only now, they must be refused it, not answered from the service account.
+          for (const measure of ["stock_total", "visit_total"]) {
+            const r = await chat("lp_misroute", A, "query", BREAKDOWN(measure));
+            expect([measure, r.status, r.error]).toEqual([measure, 403, expect.stringMatching(/Superset access could not be checked/)]);
+          }
+          const d = (await s.lp_misroute.lp("GET", `api/${PACK}/${A}/data`)).json;
+          expect([d.visits_by_region.rows, d.stock_by_region.rows]).toEqual([[], []]);
+          expect((await catalogue("lp_misroute")).accessNotice).toMatch(/Superset access could not be checked/);
+        } finally {
+          stack.missingRoute(null);
+        }
+        expect(stack.log()).toMatch(/could not ask Superset about lp_misroute \(Superset answered 404 for \/api\/v1\/lenspack\/access/);
+        // Back: the very next request asks the route again, and their own access applies, dataset permissions included.
+        const stock = toolOutput(await chat("lp_misroute", A, "query", BREAKDOWN("stock_total")));
+        expect([stock.ok, stock.error]).toEqual([false, expect.stringMatching(NO_ACCESS)]);
+        expect(byGroup(toolOutput(await chat("lp_misroute", A, "query", BREAKDOWN("visit_total"))).rows)).toEqual(VISITS);
+      });
     });
 
     describe("admin surfaces", () => {
       it("shows settings, the audit log and usage to Superset admins only; a dashboard owner is refused", async () => {
-        for (const path of ["_superset/settings", "_superset/audit?limit=5", "_superset/turns?limit=5", "api/_usage"]) {
+        // The default admins rule, ["Admin"]: a Superset role called "Lenspack admin" gives nothing until the rule names it.
+        for (const path of ["_superset/settings", "_superset/audit?limit=5", "_superset/turns?limit=5", "api/_usage", "_superset/admin/"]) {
           expect([path, (await s.lp_admin.lp("GET", path)).status]).toEqual([path, 200]);
-          for (const who of ["lp_owner", "lp_viewer", "lp_noroles"] as const) expect([who, path, (await s[who].lp("GET", path)).status]).toEqual([who, path, 403]);
+          for (const who of ["lp_owner", "lp_viewer", "lp_noroles", "lp_lensadmin"] as const) expect([who, path, (await s[who].lp("GET", path)).status]).toEqual([who, path, 403]);
         }
+        expect((await s.lp_lensadmin.lp("GET", "_superset/settings")).json.error).toMatch(/only Superset admins/);
         expect((await s.lp_owner.lp("PUT", "_superset/settings/features", { boardEdits: false })).status).toBe(403);
         expect((await s.lp_admin.send("GET", "/ai-assistant/")).status).toBe(200);
         expect((await s.lp_owner.send("GET", "/ai-assistant/")).status).toBe(403);
@@ -608,16 +733,481 @@ export function accessSuite(version: string) {
         }
       });
 
-      // TODO(personal dashboards PR #89): turn into a case once personal dashboards land.
-      it.todo("a personal copy of B does not carry B's dashboard-role access: stock is refused on it");
+      it("a personal copy of B does not carry B's dashboard-role access: stock is refused on it", async () => {
+        const made = await s.lp_rbac.lp("POST", `_superset/my/dashboards?dashboard=${stack.fixtures.dashboards.b}`, { copy: true });
+        expect(made.status, made.text).toBe(200);
+        const copy = made.json.dashboard as number;
+        const board = `superset-${copy}`;
+        try {
+          // A private draft of theirs: no dashboard roles, not published.
+          const meta = (await s.lp_admin.send("GET", `/api/v1/dashboard/${copy}`)).json.result;
+          expect([meta.roles, meta.published]).toEqual([[], false]);
+          // It is theirs, but nothing on it reads stock for them, in Superset or in Lenspack.
+          expect(await mine("lp_rbac")).toContain(copy);
+          // Superset refuses the copy's stock chart to them, as the copy asks for it.
+          const copyChart = (await s.lp_admin.send("GET", `/api/v1/dashboard/${copy}/charts`)).json.result[0].id as number;
+          const bChart = (await s.lp_admin.send("GET", `/api/v1/dashboard/${stack.fixtures.dashboards.b}/charts`)).json.result[0].id as number;
+          const savedQc = async (chart: number) => (await s.lp_admin.send("GET", `/api/v1/chart/${chart}`)).json.result.query_context as string | null;
+          const qc = JSON.parse((await savedQc(copyChart)) ?? (await savedQc(bChart))!);
+          expect(chartRows(await s.lp_rbac.send("POST", "/api/v1/chart/data", { body: { ...qc, form_data: { ...qc.form_data, dashboardId: copy, slice_id: copyChart } } }))).toEqual({ refused: 403 });
+          // Opened, it shows no stock (or, with nothing at all to show, it is refused up front); asked, stock is refused.
+          const opened = await s.lp_rbac.lp("GET", `api/${PACK}/${board}`);
+          if (opened.status === 200) expect(opened.json.catalogue.measures.map((m: { key: string }) => m.key)).not.toContain("stock_total");
+          else expect([opened.status, opened.json.error]).toEqual([403, expect.stringMatching(NO_ACCESS)]);
+          const asked = await chat("lp_rbac", board, "query", BREAKDOWN("stock_total"));
+          expect(asked.status === 200 ? toolOutput(asked).error : asked.error).toMatch(NO_ACCESS);
+          // B itself still reads for them.
+          expect(byGroup(toolOutput(await chat("lp_rbac", B, "query", BREAKDOWN("stock_total"))).rows)).toEqual(B_STOCK);
+        } finally {
+          expect((await s.lp_rbac.lp("POST", "_superset/my/dashboards/delete", { dashboard: copy })).status).toBe(200);
+        }
+      });
     });
 
-    describe("personal dashboards and saved configurations (pending: built in a parallel PR)", () => {
-      // TODO(personal dashboards PR): turn each into a case once personal dashboards and saved configurations land.
-      it.todo("a viewer may create a personal dashboard (and copy one they can open)");
-      it.todo("a user may delete only their own personal dashboard");
-      it.todo("a saved configuration applies only to dashboards the user controls");
-      it.todo("another user's personal dashboard is neither listed nor opened nor edited");
+    describe("personal dashboards and saved configurations", () => {
+      const NOT_OWN = /only dashboards of your own/;
+      const NOBODY = /only dashboards of one.s own, and those are turned off/;
+      const make = async (who: User, title: string) => {
+        const r = await s[who].lp("POST", "_superset/my/dashboards", { title });
+        expect(r.status, r.text).toBe(200);
+        return r.json.dashboard as number;
+      };
+      const copyOf = async (who: User, dashboard: number) => s[who].lp("POST", `_superset/my/dashboards?dashboard=${dashboard}`, { copy: true });
+      const rename = (title: string) => ({ ops: [{ op: "set_title", title }] });
+      /** lp_viewer's copy of A, made in the first case and used by the rest. */
+      let viewerCopy = 0;
+
+      it("a viewer may create a personal dashboard (and copy one they can open)", async () => {
+        const blank = await make("lp_viewer", "Viewer blank");
+        const me = (await s.lp_viewer.send("GET", "/api/v1/me/")).json.result.id as number;
+        const meta = (await s.lp_admin.send("GET", `/api/v1/dashboard/${blank}`)).json.result;
+        expect([meta.owners.map((o: { id: number }) => o.id), meta.published, meta.roles]).toEqual([[me], false, []]);
+        // A layout Superset can draw from the start (ROOT → GRID): the first change finds nothing to repair.
+        const startLayout = JSON.parse(meta.position_json);
+        expect([startLayout.ROOT_ID?.children, startLayout.GRID_ID?.parents]).toEqual([["GRID_ID"], ["ROOT_ID"]]);
+        const first = await s.lp_viewer.lp("POST", `api/${PACK}/superset-${blank}/ops`, widgetOps([["visits_blank", "Visits by region", "visit_total"]]));
+        expect(first.status, first.text).toBe(200);
+        expect(stack.log()).not.toMatch(new RegExp(`superset-${blank}: layout already had a problem`));
+        const copied = await copyOf("lp_viewer", stack.fixtures.dashboards.a);
+        expect(copied.status, copied.text).toBe(200);
+        viewerCopy = copied.json.dashboard;
+        expect(copied.json.from).toBe(stack.fixtures.dashboards.a);
+        expect(sorted((await mine("lp_viewer")).map(String))).toEqual(sorted([String(blank), String(viewerCopy)]));
+        // The copy is theirs: it opens, with A's charts, and they may change it (A they may only view).
+        const onCopy = (await s.lp_viewer.lp("GET", `api/${PACK}/superset-${viewerCopy}`)).json;
+        expect(Object.keys(onCopy.board.config.widgets)).toHaveLength(Object.keys((await s.lp_admin.lp("GET", `api/${PACK}/${A}`)).json.board.config.widgets).length);
+        const r = await s.lp_viewer.lp("POST", `api/${PACK}/superset-${viewerCopy}/ops`, rename("Viewer copy"));
+        expect(r.status, r.text).toBe(200);
+        expect(await dashboardTitle(viewerCopy)).toBe("Viewer copy");
+        // B they can't open, so they can't copy it.
+        expect((await copyOf("lp_viewer", stack.fixtures.dashboards.b)).status).toBe(403);
+        expect((await s.lp_viewer.lp("POST", "_superset/my/dashboards/delete", { dashboard: blank })).status).toBe(200);
+      });
+
+      it("a user may delete only their own personal dashboard", async () => {
+        const one = await make("lp_viewer", "Viewer one");
+        const two = await make("lp_viewer", "Viewer two");
+        // Not someone else's, even for a user who may edit shared dashboards.
+        const refused = await s.lp_owner.lp("POST", "_superset/my/dashboards/delete", { dashboard: one });
+        expect([refused.status, refused.json.code]).toEqual([403, "not-yours"]);
+        // Nor a shared dashboard they don't own in Superset (A is lp_owner's).
+        expect((await s.lp_viewer.lp("POST", "_superset/my/dashboards/delete", { dashboard: stack.fixtures.dashboards.a })).status).toBe(403);
+        expect((await s.lp_admin.send("GET", `/api/v1/dashboard/${stack.fixtures.dashboards.a}`)).status).toBe(200);
+        expect((await s.lp_admin.send("GET", `/api/v1/dashboard/${one}`)).status).toBe(200);
+        // An admin deletes only personal dashboards: A was not made through Lenspack, so it is its owner's to delete, in Superset.
+        const notPersonal = await s.lp_admin.lp("POST", "_superset/my/dashboards/delete", { dashboard: stack.fixtures.dashboards.a });
+        expect([notPersonal.status, notPersonal.json.code]).toEqual([403, "not-yours"]);
+        expect((await s.lp_admin.send("GET", `/api/v1/dashboard/${stack.fixtures.dashboards.a}`)).status).toBe(200);
+        // Their owner may; so may an admin.
+        expect((await s.lp_viewer.lp("POST", "_superset/my/dashboards/delete", { dashboard: one })).status).toBe(200);
+        expect((await s.lp_admin.lp("POST", "_superset/my/dashboards/delete", { dashboard: two })).status).toBe(200);
+        for (const d of [one, two]) expect((await s.lp_admin.send("GET", `/api/v1/dashboard/${d}`)).status).toBe(404);
+        expect(await mine("lp_viewer")).toEqual([viewerCopy]);
+      });
+
+      it("a saved configuration applies only to dashboards the user controls", async () => {
+        const saved = await s.lp_viewer.lp("POST", `_superset/my/layouts?dashboard=${stack.fixtures.dashboards.a}`, { name: "Viewer layout" });
+        expect(saved.status, saved.text).toBe(200);
+        const layout = saved.json.id as string;
+        const apply = (who: User, dashboard: number) => s[who].lp("POST", `_superset/my/layouts/${layout}/apply?dashboard=${dashboard}`, {});
+        try {
+          // Not on A, which they may only view.
+          const onA = await apply("lp_viewer", stack.fixtures.dashboards.a);
+          expect([onA.status, onA.json.code]).toEqual([403, "no-edit"]);
+          // On their own copy, yes.
+          const onCopy = await apply("lp_viewer", viewerCopy);
+          expect(onCopy.status, onCopy.text).toBe(200);
+          // Another user can't use it at all, even where they may edit.
+          expect((await apply("lp_owner", stack.fixtures.dashboards.a)).status).toBe(404);
+        } finally {
+          expect((await s.lp_viewer.lp("POST", `_superset/my/layouts/${layout}/delete`, {})).status).toBe(200);
+        }
+      });
+
+      it("another user's personal dashboard is neither listed nor opened nor edited", async () => {
+        const board = `superset-${viewerCopy}`;
+        expect(await mine("lp_owner")).not.toContain(viewerCopy);
+        expect(((await s.lp_owner.lp("GET", `api/${PACK}`)).json.boards as { id: string }[]).map((b) => b.id)).not.toContain(board);
+        expect(((await s.lp_owner.lp("GET", "_superset/dashboards")).json as { id: number }[]).map((d) => d.id)).not.toContain(viewerCopy);
+        // Not found, as for any board they may not open (its existence isn't confirmed).
+        expect((await s.lp_owner.lp("GET", `api/${PACK}/${board}`)).status).toBe(404);
+        expect([403, 404]).toContain((await s.lp_owner.lp("POST", `api/${PACK}/${board}/ops`, rename("Not yours"))).status);
+        // Superset lets anyone open a draft with no roles by its address; Lenspack keeps it to its owner, so it isn't copied either.
+        expect((await copyOf("lp_owner", viewerCopy)).status).toBe(403);
+        expect(await dashboardTitle(viewerCopy)).toBe("Viewer copy");
+        // Everyone's list is the admins' only.
+        expect((await s.lp_owner.lp("GET", "_superset/personal")).status).toBe(403);
+        const all = (await s.lp_admin.lp("GET", "_superset/personal")).json;
+        expect(JSON.stringify(all)).toContain(String(viewerCopy));
+      });
+
+      it("with editScope own, the chat changes only people's own dashboards; admins are exempt unless told otherwise", async () => {
+        const scope = (body: object) => s.lp_admin.lp("PUT", "_superset/settings/edit-scope", body);
+        // A user who isn't an admin may not change it.
+        expect((await s.lp_owner.lp("PUT", "_superset/settings/edit-scope", { scope: "own" })).status).toBe(403);
+        expect((await scope({ scope: "own" })).status).toBe(200);
+        const copied = await copyOf("lp_owner", stack.fixtures.dashboards.a);
+        expect(copied.status, copied.text).toBe(200);
+        const ownerCopy = `superset-${copied.json.dashboard}`;
+        try {
+          // lp_owner owns A in Superset, yet the chat and the board API leave it alone, and the chat offers a copy.
+          const r = await s.lp_owner.lp("POST", `api/${PACK}/${A}/ops`, rename("Access A (owner, own scope)"));
+          expect([r.status, r.json.error]).toEqual([403, expect.stringMatching(NOT_OWN)]);
+          const out = JSON.stringify(toolOutput(await chat("lp_owner", A, "rename_board", { title: "own scope chat" })));
+          expect(out).toMatch(NOT_OWN);
+          expect(out).toMatch(/copy/i);
+          expect(await dashboardTitle(stack.fixtures.dashboards.a)).toBe("Access A");
+          // Their own copy they may change, through both.
+          expect((await s.lp_owner.lp("POST", `api/${PACK}/${ownerCopy}/ops`, rename("Owner copy"))).status).toBe(200);
+          expect(toolOutput(await chat("lp_owner", ownerCopy, "rename_board", { title: "Owner copy (chat)" }))).toMatchObject({ applied: true });
+          // An admin is exempt, and not once adminsExempt is false (from the next request, no restart).
+          expect((await s.lp_admin.lp("POST", `api/${PACK}/${A}/ops`, rename("Access A"))).status).toBe(200);
+          expect((await scope({ adminsExempt: false })).status).toBe(200);
+          const admin = await s.lp_admin.lp("POST", `api/${PACK}/${A}/ops`, rename("Access A (admin, not exempt)"));
+          expect([admin.status, admin.json.error]).toEqual([403, expect.stringMatching(NOT_OWN)]);
+          expect(await dashboardTitle(stack.fixtures.dashboards.a)).toBe("Access A");
+          // With personal dashboards off, nobody edits (not even on their own copy), and admins are warned.
+          expect((await scope({ adminsExempt: null })).status).toBe(200);
+          expect((await s.lp_admin.lp("PUT", "_superset/settings/features", { personalDashboards: false })).status).toBe(200);
+          try {
+            expect((await s.lp_admin.lp("GET", "_superset/settings")).json.editScope.warning).toMatch(/nobody but admins/);
+            const off = await s.lp_owner.lp("POST", `api/${PACK}/${ownerCopy}/ops`, rename("Owner copy (off)"));
+            expect([off.status, off.json.error]).toEqual([403, expect.stringMatching(NOBODY)]);
+          } finally {
+            expect((await s.lp_admin.lp("PUT", "_superset/settings/features", { personalDashboards: null })).status).toBe(200);
+          }
+        } finally {
+          expect((await scope({ scope: null, adminsExempt: null })).status).toBe(200);
+          await s.lp_owner.lp("POST", "_superset/my/dashboards/delete", { dashboard: copied.json.dashboard });
+        }
+        // Back to the default: lp_owner edits A again.
+        expect((await s.lp_owner.lp("POST", `api/${PACK}/${A}/ops`, rename("Access A"))).status).toBe(200);
+      });
+
+      it("undo after applying a layout takes back a chart of Superset's own that came back, in Superset too", async () => {
+        const copied = await copyOf("lp_viewer", stack.fixtures.dashboards.a);
+        expect(copied.status, copied.text).toBe(200);
+        const copy = copied.json.dashboard as number;
+        const board = `superset-${copy}`;
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        const charts = async () => ((await s.lp_admin.send("GET", `/api/v1/dashboard/${copy}/charts`)).json.result as { id: number }[]).map((c) => c.id).sort((x, y) => x - y);
+        const layout = async () => JSON.parse((await s.lp_admin.send("GET", `/api/v1/dashboard/${copy}`)).json.result.position_json) as Record<string, any>;
+        // Superset's own API, as its admin, with the CSRF token its pages send.
+        const csrf = (await s.lp_admin.send("GET", "/api/v1/security/csrf_token/")).json.result as string;
+        const write = (method: string, path: string, body: object) => s.lp_admin.send(method, path, { headers: { "x-csrftoken": csrf }, body });
+        const putLayout = (pos: Record<string, any>) => write("PUT", `/api/v1/dashboard/${copy}`, { position_json: JSON.stringify(pos), json_metadata: JSON.stringify({ positions: pos }) });
+        const drawn = (pos: Record<string, any>) => Object.values(pos).filter((c: any) => c?.type === "CHART" || c?.type === "MARKDOWN").map((c: any) => c.meta?.chartId ?? c.id);
+        try {
+          // A chart made in Superset that Lenspack can't redraw (kept as Superset's), added to the copy in Superset.
+          const made = await write("POST", "/api/v1/chart/", { slice_name: "Word cloud", viz_type: "word_cloud", datasource_id: stack.fixtures.datasets.visits, datasource_type: "table", params: JSON.stringify({ viz_type: "word_cloud", series: "region", metric: "count" }), dashboards: [copy] });
+          expect(made.status, made.text).toBe(201);
+          const cloud = made.json.id as number;
+          const pos = await layout();
+          const row = Object.values(pos).find((c: any) => c?.type === "ROW") as any;
+          pos[`CHART-cloud`] = { id: "CHART-cloud", type: "CHART", children: [], parents: [...row.parents, row.id], meta: { chartId: cloud, width: 4, height: 50 } };
+          row.children.push("CHART-cloud");
+          expect((await putLayout(pos)).status).toBe(200);
+          await wait(3500);
+          const before = (await s.lp_viewer.lp("GET", `api/${PACK}/${board}`)).json.board;
+          expect(Object.keys(before.config.widgets)).toHaveLength(3);
+          expect((await s.lp_viewer.lp("POST", `_superset/my/layouts?dashboard=${copy}`, { name: "With cloud" })).status).toBe(200);
+          const withCloud = await charts();
+          expect(withCloud).toContain(cloud);
+          // Removed in Superset itself.
+          const out = await layout();
+          delete out["CHART-cloud"];
+          for (const c of Object.values(out) as any[]) if (Array.isArray(c?.children)) c.children = c.children.filter((k: string) => k !== "CHART-cloud");
+          expect((await putLayout(out)).status).toBe(200);
+          const removed = await charts();
+          expect(removed).not.toContain(cloud);
+          const shown = drawn(await layout()).sort();
+          // Applied straight away, then undone.
+          const layouts = (await s.lp_viewer.lp("GET", "_superset/my")).json.layouts as { id: string; name: string }[];
+          const id = layouts.find((l) => l.name === "With cloud")!.id;
+          const applied = await s.lp_viewer.lp("POST", `_superset/my/layouts/${id}/apply?dashboard=${copy}`, {});
+          expect(applied.status, applied.text).toBe(200);
+          const undo = await s.lp_viewer.lp("POST", `api/${PACK}/${board}/revert`, { version: applied.json.previous });
+          expect(undo.status, undo.text).toBe(200);
+          // Whatever the layout brought back is gone again, from the layout and from the dashboard's charts.
+          expect(await charts()).toEqual(removed);
+          expect(drawn(await layout()).sort()).toEqual(shown);
+          await s.lp_viewer.lp("POST", `_superset/my/layouts/${id}/delete`, {});
+        } finally {
+          await s.lp_viewer.lp("POST", "_superset/my/dashboards/delete", { dashboard: copy });
+        }
+      });
+
+      it("needs Superset's right to write dashboards: a viewer role makes, copies and applies nothing; Alpha may", async () => {
+        const NO_WRITE = /view dashboards but not make or change them/;
+        const A_ID = stack.fixtures.dashboards.a;
+        // A role without can_write on Dashboard: the menu offers nothing to make, and every route says why.
+        const view = (await s.lp_reader.lp("GET", `_superset/my?dashboard=${A_ID}`)).json;
+        expect(view).toMatchObject({ canWrite: false, canCreate: false, here: { canCopy: false, edit: false } });
+        const made = await s.lp_reader.lp("POST", "_superset/my/dashboards", { title: "Reader's" });
+        expect([made.status, made.json.code, made.json.error]).toEqual([403, "no-write", expect.stringMatching(NO_WRITE)]);
+        const copied = await copyOf("lp_reader", A_ID);
+        expect([copied.status, copied.json.code]).toEqual([403, "no-write"]);
+        expect(JSON.stringify(toolOutput(await chat("lp_reader", A, "create_dashboard", { title: "Reader's (chat)" })))).toMatch(NO_WRITE);
+        // A saved layout writes nothing to Superset, so it may save one, but not apply it.
+        const saved = await s.lp_reader.lp("POST", `_superset/my/layouts?dashboard=${A_ID}`, { name: "Reader view" });
+        expect(saved.status, saved.text).toBe(200);
+        const applied = await s.lp_reader.lp("POST", `_superset/my/layouts/${saved.json.id}/apply?dashboard=${A_ID}`, {});
+        expect([applied.status, applied.json.code]).toEqual([403, "no-write"]);
+        await s.lp_reader.lp("POST", `_superset/my/layouts/${saved.json.id}/delete`, {});
+        expect(await mine("lp_reader")).toEqual([]);
+        // Alpha writes dashboards in Superset: it makes, copies and deletes its own.
+        expect((await s.lp_alpha.lp("GET", `_superset/my?dashboard=${A_ID}`)).json).toMatchObject({ canWrite: true, canCreate: true, here: { canCopy: true } });
+        const blank = await make("lp_alpha", "Alpha blank");
+        const copy = await copyOf("lp_alpha", A_ID);
+        expect(copy.status, copy.text).toBe(200);
+        expect(sorted((await mine("lp_alpha")).map(String))).toEqual(sorted([blank, copy.json.dashboard].map(String)));
+        for (const d of [blank, copy.json.dashboard]) expect((await s.lp_alpha.lp("POST", "_superset/my/dashboards/delete", { dashboard: d })).status).toBe(200);
+        expect(await mine("lp_alpha")).toEqual([]);
+      });
+
+      it("leaves no personal dashboards behind", async () => {
+        expect((await s.lp_viewer.lp("POST", "_superset/my/dashboards/delete", { dashboard: viewerCopy })).status).toBe(200);
+        expect(await mine("lp_viewer")).toEqual([]);
+      });
+    });
+
+    // Last, as it restarts Lenspack: the deployment names its own admin role (auth.admins in superset.yaml).
+    describe("Lenspack's own admins rule (auth.admins: [\"Lenspack admin\"])", () => {
+      const ADMIN_GETS = ["_superset/settings", "_superset/audit?limit=5", "_superset/turns?limit=5", "api/_usage", "_superset/admin/", "_superset/admin/api/packs", "_superset/telemetry/superset-actions", "_superset/personal"];
+      const catalogue = async (who: User) => sorted(((await s[who].lp("GET", `api/${PACK}`)).json.catalogue.measures as { key: string }[]).map((m) => m.key));
+
+      // Today's spend before the restart, as the usage page showed it.
+      let spentBefore = 0;
+      let callsBefore = 0;
+
+      beforeAll(async () => {
+        const usage = (await s.lp_admin.lp("GET", "api/_usage")).json as { turns: { day: string; llm: { usd: number; calls: number } }[] };
+        const today = new Date().toISOString().slice(0, 10);
+        for (const t of usage.turns.filter((x) => x.day === today)) (spentBefore += t.llm.usd), (callsBefore += t.llm.calls);
+        // A daily budget from now on, so the restarted server reports what it counts against it.
+        await stack.restartLenspack(['auth: { admins: ["Lenspack admin"] }', "budget: { usdPerDay: 1000 }"]);
+        expect(stack.log()).toMatch(/admins: Superset role Lenspack admin/);
+      }, 300_000);
+
+      it("keeps today's spend, and so the daily budget, across the restart", async () => {
+        expect(callsBefore).toBeGreaterThan(0);
+        expect(spentBefore).toBeGreaterThan(0);
+        const after = (await s.lp_lensadmin.lp("GET", "api/_usage")).json as { budget: { spent: number }; turns: { day: string; llm: { calls: number } }[] };
+        const today = new Date().toISOString().slice(0, 10);
+        expect(after.turns.filter((x) => x.day === today).reduce((n, t) => n + t.llm.calls, 0)).toBeGreaterThanOrEqual(callsBefore);
+        expect(after.budget.spent).toBeGreaterThanOrEqual(Math.round(spentBefore * 1e6) / 1e6 - 1e-6);
+      });
+
+      it("refuses a Superset Admin without the role the panel, the settings, the audit log and every admin route", async () => {
+        for (const path of ADMIN_GETS) expect([path, (await s.lp_admin.lp("GET", path)).status]).toEqual([path, 403]);
+        const refused = await s.lp_admin.lp("GET", "_superset/settings");
+        expect(refused.json.error).toMatch(/only assistant admins/);
+        for (const [path, body] of [["_superset/settings/features", { boardEdits: false }], ["_superset/settings/edit-scope", { scope: "own" }], ["_superset/settings/personal", { maxDashboardsPerUser: 1 }]] as const)
+          expect([path, (await s.lp_admin.lp("PUT", path, body)).status]).toEqual([path, 403]);
+        // Superset's own Settings → AI assistant page follows Lenspack's answer.
+        expect((await s.lp_admin.send("GET", "/ai-assistant/")).status).toBe(403);
+        // Still a Superset Admin everywhere else: their dashboards and data are Superset's to give, and unchanged.
+        expect(await catalogue("lp_admin")).toEqual(ALL_MEASURES);
+        expect(byGroup(toolOutput(await chat("lp_admin", B, "query", BREAKDOWN("stock_total"))).rows)).toEqual(STOCK);
+      });
+
+      it("gives a Gamma user with the role the panel and the admin routes", async () => {
+        for (const path of ADMIN_GETS) expect([path, (await s.lp_lensadmin.lp("GET", path)).status]).toEqual([path, 200]);
+        const page = await s.lp_lensadmin.lp("GET", "_superset/admin/");
+        expect(page.headers["content-type"]).toMatch(/text\/html/);
+        expect((await s.lp_lensadmin.lp("PUT", "_superset/settings/edit-scope", { scope: "own" })).status).toBe(200);
+        expect((await s.lp_lensadmin.lp("GET", "_superset/settings")).json.editScope.scope).toBe("own");
+        expect((await s.lp_lensadmin.lp("PUT", "_superset/settings/edit-scope", { scope: null })).status).toBe(200);
+        // Superset's own settings page follows Lenspack's answer too, without Superset's databases (a Superset Admin's to see).
+        const settings = await s.lp_lensadmin.send("GET", "/ai-assistant/");
+        expect(settings.status).toBe(200);
+        expect(JSON.parse(/window\.__lpAdmin = (\{.*?\});<\/script>/.exec(settings.text)![1]!).facts).toBeNull();
+      });
+
+      it("but only their own data access: the admin role widens no dataset, row, dashboard or edit right", async () => {
+        // The same as lp_partial (Gamma + visits, no admin role) in every answer.
+        expect(await catalogue("lp_lensadmin")).toEqual(await catalogue("lp_partial"));
+        expect(await catalogue("lp_lensadmin")).toEqual(["visit_count", "visit_total"]);
+        const stock = toolOutput(await chat("lp_lensadmin", A, "query", BREAKDOWN("stock_total")));
+        expect([stock.ok, stock.error]).toEqual([false, expect.stringMatching(NO_ACCESS)]);
+        expect(byGroup(toolOutput(await chat("lp_lensadmin", A, "query", BREAKDOWN("visit_total"))).rows)).toEqual(VISITS);
+        const boards = async (who: User) => sorted(((await s[who].lp("GET", `api/${PACK}`)).json.boards as { id: string }[]).map((b) => b.id));
+        expect(await boards("lp_lensadmin")).toEqual(await boards("lp_partial"));
+        expect((await s.lp_lensadmin.lp("GET", `api/${PACK}/${B}`)).status).toBe(403);
+        // Not an owner of A: they ask, they don't edit.
+        const edit = await s.lp_lensadmin.lp("POST", `api/${PACK}/${A}/ops`, { ops: [{ op: "set_title", title: "Not theirs" }] });
+        expect([edit.status, edit.json.error]).toEqual([403, expect.stringMatching(READ_ONLY)]);
+        expect(await dashboardTitle(stack.fixtures.dashboards.a)).toBe("Access A");
+        // Nor delete a dashboard that isn't a personal one.
+        expect((await s.lp_lensadmin.lp("POST", "_superset/my/dashboards/delete", { dashboard: stack.fixtures.dashboards.a })).status).toBe(403);
+        expect((await s.lp_admin.send("GET", `/api/v1/dashboard/${stack.fixtures.dashboards.a}`)).status).toBe(200);
+      });
+    });
+
+    // Last, as it restarts Lenspack again: the assistant switched on per person (auth.users in superset.yaml).
+    describe("Lenspack switched on per person (auth.users: [\"Lenspack user\"])", () => {
+      const NOT_ON = /isn't turned on for your account/;
+      /** The overlay script every Superset page loads through /lenspack: the real one draws the button. */
+      const overlay = async (who: User) => (await s[who].lp("GET", "overlay.js")).text;
+      let real = "";
+
+      beforeAll(async () => {
+        real = await overlay("lp_viewer");
+        expect(real.length).toBeGreaterThan(1000);
+        await stack.restartLenspack(['auth: { users: ["Lenspack user"] }']);
+        expect(stack.log()).toMatch(/users: Superset role Lenspack user and admins/);
+      }, 300_000);
+
+      it("gives a user without the role no button and no chat, and refuses the chat and data routes plainly", async () => {
+        const script = await overlay("lp_viewer");
+        expect(script).not.toBe(real);
+        expect(script.length).toBeLessThan(200);
+        const r = await s.lp_viewer.lp("POST", `api/${PACK}/${A}/chat?review=off`, { messages: [{ id: "m1", role: "user", parts: [{ type: "text", text: `TOOL query ${JSON.stringify(BREAKDOWN("visit_total"))}` }] }] });
+        expect([r.status, r.json.code, r.json.error]).toEqual([403, "not-turned-on", expect.stringMatching(NOT_ON)]);
+        for (const path of [`api/${PACK}`, `api/${PACK}/${A}`, `api/${PACK}/${A}/data`, `api/${PACK}/${A}/options?field=region`, "_superset/my", "_superset/dashboards", `_superset/bind?dashboard=${stack.fixtures.dashboards.a}`]) {
+          const refused = await s.lp_viewer.lp("GET", path);
+          expect([path, refused.status, refused.json?.code]).toEqual([path, 403, "not-turned-on"]);
+        }
+      });
+
+      it("works as before for a user with the role", async () => {
+        expect(await overlay("lp_lensuser")).toBe(real);
+        expect((await s.lp_lensuser.lp("GET", `api/${PACK}/${A}`)).status).toBe(200);
+        expect(byGroup(toolOutput(await chat("lp_lensuser", A, "query", BREAKDOWN("visit_total"))).rows)).toEqual(VISITS);
+        // Still only what Superset lets them do: a viewer of A, not an editor.
+        expect((await s.lp_lensuser.lp("POST", `api/${PACK}/${A}/ops`, { ops: [{ op: "set_title", title: "Not theirs" }] })).status).toBe(403);
+      });
+
+      it("lets an admin without the role in, chat and admin pages alike", async () => {
+        expect(await overlay("lp_admin")).toBe(real);
+        expect(byGroup(toolOutput(await chat("lp_admin", B, "query", BREAKDOWN("stock_total"))).rows)).toEqual(STOCK);
+        expect((await s.lp_admin.lp("GET", "_superset/settings")).status).toBe(200);
+      });
+    });
+
+    // Last, as it restarts Lenspack once more: a deployment set up in superset.yaml alone, with no change to Superset's
+    // datasets: measures from columns, columns left out, and every answer pinned (here, to every region but South).
+    describe("set up in superset.yaml alone (overlay measures, exclusions, a pinned scope)", () => {
+      const PINNED = { North: 3, East: 8, West: 16 };
+      beforeAll(async () => {
+        await stack.restartLenspack([
+          "scope: [{ dimension: region, op: in, value: [North, East, West] }]",
+          `overlay: { pack: ${PACK}, exclude: { columns: [team, district] }, notDimensions: [visits, qty], measures: [{ dataset: visits, name: visits_summed, agg: sum, column: visits, label: { en: Visits added up, fr: Visites additionnées } }, { dataset: visits, name: north_rows, agg: count, where: [{ column: region, op: eq, value: North }] }] }`,
+        ]);
+        expect(stack.log()).toMatch(/pack scope: region in \["North","East","West"\]/);
+      }, 300_000);
+
+      it("leaves the excluded and non-dimension columns out of what each person is shown", async () => {
+        const got = (await s.lp_viewer.lp("GET", `api/${PACK}/${A}`)).json.catalogue;
+        const dims = got.dimensions.map((d: { key: string }) => d.key).sort();
+        expect(dims).toEqual(["item", "region"]);
+        expect(got.measures.map((m: { key: string }) => m.key)).toEqual(expect.arrayContaining(["visits_summed", "north_rows", "visit_total"]));
+        expect(JSON.stringify(got)).not.toMatch(/"team"|"district"/);
+        const rows = toolOutput(await chat("lp_viewer", A, "query", { query_kind: "rows", entity: "visits", dimension: "region,team" }));
+        expect(rows.ok).toBe(false);
+      });
+
+      it("computes an overlay measure in Superset, under the pinned scope, the same as the saved metric", async () => {
+        expect(byGroup(toolOutput(await chat("lp_viewer", A, "query", BREAKDOWN("visits_summed"))).rows)).toEqual(PINNED);
+        expect(byGroup(toolOutput(await chat("lp_viewer", A, "query", BREAKDOWN("visit_total"))).rows)).toEqual(PINNED);
+        const north = toolOutput(await chat("lp_viewer", A, "query", { query_kind: "value", measure: "north_rows" }));
+        expect(north.rows[0].value).toBe(2);
+      });
+
+      it("applies each person's row-level security to an overlay measure", async () => {
+        expect(byGroup(toolOutput(await chat("lp_north", A, "query", BREAKDOWN("visits_summed"))).rows)).toEqual({ North: 3 });
+        expect(byGroup(toolOutput(await chat("lp_inlist", A, "query", BREAKDOWN("visits_summed"))).rows)).toEqual({ North: 3, East: 8 });
+        expect(toolOutput(await chat("lp_north", A, "query", { query_kind: "value", measure: "north_rows" })).rows[0].value).toBe(2);
+        // The templated rule filters on team, which the pack now leaves out: Lenspack can't apply it, so visits is kept from them.
+        const templ = toolOutput(await chat("lp_templ", A, "query", BREAKDOWN("visits_summed")));
+        expect([templ.ok, templ.error]).toEqual([false, expect.stringMatching(NO_ACCESS)]);
+      });
+
+      it("can't be widened by a filter: asking for the pinned-out region gets nothing, on every path", async () => {
+        const south = toolOutput(await chat("lp_viewer", A, "query", { ...BREAKDOWN("visits_summed"), filters: "region = South" }));
+        expect(byGroup(south.rows)).toEqual({});
+        expect(byGroup((await s.lp_viewer.lp("GET", `api/${PACK}/${A}/data`)).json.visits_by_region.rows)).toEqual(PINNED);
+        expect(sorted(((await s.lp_viewer.lp("GET", `api/${PACK}/${A}/options?field=region`)).json as { value: string }[]).map((v) => v.value))).toEqual(["East", "North", "West"]);
+        const explained = await s.lp_viewer.lp("GET", `api/${PACK}/explain?${explainQuery("visits_summed")}`);
+        expect(explained.json.ok).toBe(true);
+        expect(JSON.parse(explained.json.native).queries[0].filters).toContainEqual({ col: "region", op: "IN", val: ["North", "East", "West"] });
+      });
+
+      it("saves a chart of an overlay measure in Superset and reads it back as that measure", async () => {
+        const r = await s.lp_admin.lp("POST", `api/${PACK}/${A}/ops`, widgetOps([["summed_c", "Visits added up", "visits_summed"]]));
+        expect(r.status, r.text).toBe(200);
+        const listed = await s.lp_admin.lp("GET", `api/${PACK}/${A}?include=data`);
+        expect(listed.json.board.config.widgets.summed_c.query.measure).toBe("visits_summed");
+        expect(byGroup(listed.json.data.summed_c.rows)).toEqual(PINNED);
+        expect(listed.json.board.config.widgets.summed_c.kind).toBe("chart");
+      });
+    });
+
+    // Last, as it restarts Lenspack once more: the assistant on the listed dashboards only, as on a Superset shared by
+    // several projects (dashboardScope: listed, dashboards: [A]).
+    describe("on the listed dashboards only (dashboardScope: listed)", () => {
+      const dashboards = async (who: User) => sorted(((await s[who].lp("GET", "_superset/dashboards")).json as { id: number }[]).map((d) => `superset-${d.id}`));
+      const boards = async (who: User) => sorted(((await s[who].lp("GET", `api/${PACK}`)).json.boards as { id: string }[]).map((b) => b.id));
+      beforeAll(async () => {
+        await stack.restartLenspack([`dashboards: [${stack.fixtures.dashboards.a}]`, "dashboardScope: listed"]);
+        expect(stack.log()).toContain(`dashboards: listed (${stack.fixtures.dashboards.a})`);
+      }, 300_000);
+
+      it("binds the listed dashboard and refuses the others, admins too, so the overlay shows no button there", async () => {
+        expect((await s.lp_admin.lp("GET", `_superset/bind?dashboard=${stack.fixtures.dashboards.a}`)).status).toBe(200);
+        expect((await s.lp_viewer.lp("GET", `_superset/bind?dashboard=${stack.fixtures.dashboards.a}`)).status).toBe(200);
+        for (const [who, d] of [["lp_admin", stack.fixtures.dashboards.b], ["lp_admin", stack.fixtures.dashboards.c], ["lp_rbac", stack.fixtures.dashboards.b]] as const) {
+          const r = await s[who].lp("GET", `_superset/bind?dashboard=${d}`);
+          expect([who, d, r.status, r.json?.code]).toEqual([who, d, 403, "out-of-scope"]);
+        }
+        expect((await s.lp_admin.lp("GET", "_superset/settings")).json.dashboardScope).toEqual({ scope: "listed", dashboards: [stack.fixtures.dashboards.a] });
+      });
+
+      it("lists only the listed dashboard, and refuses the board API and the chat on the others", async () => {
+        expect(await dashboards("lp_admin")).toEqual([A]);
+        expect(await dashboards("lp_rbac")).toEqual([]);
+        expect(await boards("lp_admin")).toEqual([A]);
+        expect((await s.lp_admin.lp("GET", `api/${PACK}/${A}`)).status).toBe(200);
+        for (const path of [`api/${PACK}/${B}`, `api/${PACK}/${B}/data`, `api/${PACK}/${C}/options?field=region`]) expect([path, (await s.lp_admin.lp("GET", path)).status]).toEqual([path, 404]);
+        const r = await s.lp_rbac.lp("POST", `api/${PACK}/${B}/chat?review=off`, { messages: [{ id: "m1", role: "user", parts: [{ type: "text", text: `TOOL query ${JSON.stringify(BREAKDOWN("stock_total"))}` }] }] });
+        expect(r.status).toBe(404);
+      });
+
+      it("keeps a personal copy of the listed dashboard usable, and copies no other", async () => {
+        const refused = await s.lp_admin.lp("POST", `_superset/my/dashboards?dashboard=${stack.fixtures.dashboards.b}`, { copy: true });
+        expect([refused.status, refused.json?.code]).toEqual([403, "out-of-scope"]);
+        const copied = await s.lp_admin.lp("POST", `_superset/my/dashboards?dashboard=${stack.fixtures.dashboards.a}`, { copy: true });
+        expect(copied.status, copied.text).toBe(200);
+        const copy = copied.json.dashboard as number;
+        try {
+          expect(await mine("lp_admin")).toContain(copy);
+          expect((await s.lp_admin.lp("GET", `_superset/bind?dashboard=${copy}`)).status).toBe(200);
+          expect((await s.lp_admin.lp("GET", `api/${PACK}/superset-${copy}`)).status).toBe(200);
+          expect(await dashboards("lp_admin")).toContain(`superset-${copy}`);
+        } finally {
+          expect((await s.lp_admin.lp("POST", "_superset/my/dashboards/delete", { dashboard: copy })).status).toBe(200);
+        }
+      });
     });
   });
 }

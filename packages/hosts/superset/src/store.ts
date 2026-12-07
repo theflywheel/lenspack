@@ -4,10 +4,11 @@ import type { Board, BoardConfig, BoardOp, BoardStore, BoardTab, BoardView } fro
 import type { Pack } from "@lenspack/pack";
 
 import type { Binding } from "./catalogue";
-import type { SupersetClient } from "./client";
-import { type DashboardState, MOVE_REFUSAL, type PlacementHint, dashboardToBoard, pushBoard, readDashboard } from "./dashboard";
+import { SupersetError, type SupersetClient } from "./client";
+import { type DashboardState, MOVE_REFUSAL, type PlacementHint, dashboardToBoard, pushBoard, readDashboard, unconnectedBoard } from "./dashboard";
 import { type Position, hasTabs, nestedLayout, tabsOf } from "./layout";
 import { diskProblem, writeWhole } from "@lenspack/serve";
+import { StartupConfigError, startupCause, transient } from "./startup";
 
 // Superset stays the record. A board bound to a dashboard is read from
 // Superset when Superset has changed (someone edited it there), and every
@@ -21,17 +22,64 @@ export type SupersetBoardsOptions = {
   client: SupersetClient;
   pack: Pack;
   binding: Binding;
+  /**
+   * With several packs (superset.yaml packs:): the pack and binding a board is read and written under, the pack its
+   * dashboard belongs to. Absent: every board is under `pack` and `binding`.
+   */
+  packFor?: (boardId: string) => Promise<{ pack: Pack; binding: Binding }>;
   /** Board id → dashboard id. */
   dashboards: Record<string, number>;
   /** Where widget ↔ chart ids are kept between restarts. */
   stateFile: string;
+  /** The Superset user ids a board's new charts belong to: its owner's, on a person's own dashboard. Else Lenspack's account. */
+  ownersOf?: (boardId: string) => number[] | undefined | Promise<number[] | undefined>;
+  /**
+   * The tabs nobody changes through Lenspack on a board (policy's protectedTabIds), given the board before a write:
+   * checked against Superset's own layout as the last step before saving. The store is given the list; it doesn't decide.
+   */
+  protectedTabs?: (boardId: string, before: BoardConfig) => readonly string[] | Promise<readonly string[]>;
   /** How often a read checks Superset for edits made there. Default 3s. */
   checkEveryMs?: number;
+  /** seed()'s waits before reading a dashboard again after a dropped connection or a 5xx. Default 0.5, 1, 2 s. */
+  seedWaitsMs?: number[];
+  sleep?: (ms: number) => Promise<void>;
   log?: (line: string) => void;
 };
 
-export function supersetBoards(opts: SupersetBoardsOptions): BoardStore & { pull(id: string, force?: boolean): Promise<void>; seed(): Promise<void>; notes: Map<string, string[]> } {
-  const { inner, client, pack, binding } = opts;
+export type SupersetBoards = BoardStore & {
+  pull(id: string, force?: boolean): Promise<void>;
+  /**
+   * Reads every bound dashboard from Superset, at start. A dashboard whose read fails in passing (Superset closed the
+   * connection, a 5xx) is read again after a short wait, a few times, before seed() fails (and the start-up tries it
+   * again later); a dashboard Superset says doesn't exist stops the start (StartupConfigError).
+   */
+  seed(): Promise<void>;
+  notes: Map<string, string[]>;
+  /** The board's widgets that stand for Superset charts Lenspack can't redraw. */
+  lockedOf(id: string): string[];
+  /** The charts Lenspack made on the board's dashboard. */
+  createdOf(id: string): number[];
+  /**
+   * Replaces a board's config with one made from the board as it is at the moment of writing: after Superset's
+   * latest is read, in the same turn as the write, so nothing changed in Superset in between is written back.
+   * `make` gets that board and its widgets that stand for Superset's charts.
+   */
+  replaceFrom<T extends { config: BoardConfig }>(id: string, make: (board: Board, locked: string[]) => T, how: { source: string; summary: string; check?: (before: BoardConfig, after: BoardConfig) => Promise<string | null> }): Promise<{ board: Board; made: T }>;
+  /** Drops a board whose dashboard is gone (deleted): its links and its versions here. */
+  forget(id: string): Promise<void>;
+  /**
+   * A new pack and binding (an admin changed the pack while the server runs): every bound board is read again from
+   * Superset under them, so a chart that now matches a measure, or no longer does, reads that way.
+   */
+  setPack(pack: Pack, binding: Binding, only?: (boardId: string) => boolean | Promise<boolean>): Promise<void>;
+};
+
+export function supersetBoards(opts: SupersetBoardsOptions): SupersetBoards {
+  const { inner, client } = opts;
+  // Replaced whole by setPack; each read and write takes the pair in force when it runs.
+  let { pack, binding } = opts;
+  // The pair a board is under: its pack's, with several packs; else the one in force.
+  const pairFor = async (id: string) => (opts.packFor ? opts.packFor(id) : { pack, binding });
   const log = opts.log ?? (() => {});
   const { states, save } = savedStates(opts.stateFile, log);
   const lastCheck = new Map<string, number>();
@@ -64,17 +112,24 @@ export function supersetBoards(opts: SupersetBoardsOptions): BoardStore & { pull
     if (!force && prior?.changedOn === head.result.changed_on && (await inner.get(id))) return;
     const read = await readDashboard(client, dashId);
     positions.set(id, read.position);
+    const { pack, binding } = await pairFor(id);
     const { config, state, notes: n } = dashboardToBoard(read, pack, binding, prior ?? { dashboardId: dashId, charts: {}, created: [], locked: [], markdown: {} });
+    const wasUnconnected = !!prior && unconnectedBoard(prior);
     states[id] = state;
     notes.set(id, n);
     save();
+    // Said once per read that finds it (and again when it changes): none of the dashboard's charts reads the pack's data.
+    const unconnected = unconnectedBoard(state);
+    const other = unconnected ? `; none of its charts reads a dataset of the pack "${pack.pack}", so the assistant says its data isn't connected` : "";
     const current = await inner.get(id);
     if (!current) {
       await inner.create({ id, pack, title: config.title, config });
-      log(`${id}: read dashboard ${dashId} (${Object.keys(config.widgets).length} widgets${n.length ? `, ${n.length} kept as Superset's` : ""})`);
+      log(`${id}: read dashboard ${dashId} (${Object.keys(config.widgets).length} widgets${n.length ? `, ${n.length} kept as Superset's` : ""}${other})`);
     } else if (JSON.stringify({ ...current.config, packVersion: 0 }) !== JSON.stringify({ ...config, packVersion: 0 })) {
-      await inner.replaceConfig({ id, config, source: "superset", summary: "changed in Superset" });
-      log(`${id}: dashboard ${dashId} changed in Superset`);
+      // Only the grid settings differ (a board kept from before boards on Superset were read as not packed): not an edit in Superset.
+      const gridOnly = JSON.stringify({ ...current.config, packVersion: 0, grid: config.grid }) === JSON.stringify({ ...config, packVersion: 0 });
+      await inner.replaceConfig({ id, config, source: "superset", summary: gridOnly ? "grid read again from Superset" : "changed in Superset" });
+      log(`${id}: dashboard ${dashId} changed in Superset${unconnected !== wasUnconnected ? other || "; its charts read the pack's data again" : ""}`);
     }
   }
 
@@ -96,7 +151,9 @@ export function supersetBoards(opts: SupersetBoardsOptions): BoardStore & { pull
       if (!result) return result;
       try {
         const waiting = hintsFor(id);
-        states[id] = await pushBoard(client, before.config, result.config, pack, binding, states[id]!, { hints: Object.fromEntries(waiting), moves: o.moves, written: (p) => positions.set(id, p), log: (s) => log(`${id}: ${s}`) });
+        const owners = await opts.ownersOf?.(id);
+        const { pack, binding } = await pairFor(id);
+        states[id] = await pushBoard(client, before.config, result.config, pack, binding, states[id]!, { hints: Object.fromEntries(waiting), moves: o.moves, written: (p) => positions.set(id, p), log: (s) => log(`${id}: ${s}`), ...(owners ? { owners } : {}), ...(opts.protectedTabs ? { protectedTabs: (b: BoardConfig) => opts.protectedTabs!(id, b) } : {}) });
         for (const w of Object.keys(result.config.widgets)) if (!before.config.widgets[w]) waiting.delete(w);
         save();
         lastCheck.set(id, Date.now());
@@ -121,7 +178,30 @@ export function supersetBoards(opts: SupersetBoardsOptions): BoardStore & { pull
 
   return {
     notes,
+    lockedOf: (id) => [...(states[id]?.locked ?? [])],
+    // Charts on the board, and none reads the pack's data: the turn says so before answering (BoardStore.unconnected).
+    async unconnected(id) {
+      const state = states[id];
+      return bound(id) && !!state && unconnectedBoard(state);
+    },
+    createdOf: (id) => [...(states[id]?.created ?? [])],
+    async forget(id) {
+      await serial(id, async () => {
+        delete opts.dashboards[id];
+        delete states[id];
+        notes.delete(id);
+        lastCheck.delete(id);
+        positions.delete(id);
+        save();
+        await inner.delete(id);
+      });
+    },
     admit,
+    async setPack(next, nextBinding, only) {
+      pack = next;
+      binding = nextBinding;
+      for (const id of Object.keys(opts.dashboards)) if (!only || (await only(id))) await serial(id, () => pullNow(id, true)).catch((e) => log(`${id}: could not read Superset again under the new pack: ${e instanceof Error ? e.message : String(e)}`));
+    },
     async tabs(id): Promise<BoardTab[]> {
       if (!bound(id)) return [];
       const pos = positions.get(id);
@@ -131,7 +211,21 @@ export function supersetBoards(opts: SupersetBoardsOptions): BoardStore & { pull
       return tabsOf(pos).map((t) => ({ id: t.id, title: t.titles.join(" › "), widgets: t.components.map((c) => widgetOf.get(c)).filter((w): w is string => !!w) }));
     },
     async seed() {
-      for (const id of Object.keys(opts.dashboards)) await serial(id, () => pullNow(id, true));
+      const waits = opts.seedWaitsMs ?? [500, 1000, 2000];
+      const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+      for (const id of Object.keys(opts.dashboards)) {
+        for (let i = 0; ; i++) {
+          try {
+            await serial(id, () => pullNow(id, true));
+            break;
+          } catch (e) {
+            if (e instanceof SupersetError && e.status === 404) throw new StartupConfigError(`dashboard ${opts.dashboards[id]} (in dashboards:) does not exist in Superset: ${e.message}`);
+            if (!transient(e) || i >= waits.length) throw e;
+            log(`${id}: reading dashboard ${opts.dashboards[id]} failed (${startupCause(e)}); reading it again in ${waits[i]! / 1000} s`);
+            await sleep(waits[i]!);
+          }
+        }
+      }
     },
     pull: (id, force = false) => serial(id, () => pullNow(id, force)),
     async get(id) {
@@ -160,6 +254,18 @@ export function supersetBoards(opts: SupersetBoardsOptions): BoardStore & { pull
       }
     },
     replaceConfig: (input) => (input.source === "superset" ? inner.replaceConfig(input) : through(input.id, () => inner.replaceConfig(input))),
+    async replaceFrom(id, make, how) {
+      let made: ReturnType<typeof make> | undefined;
+      const board = await through(id, async () => {
+        const current = await inner.get(id);
+        if (!current) throw new Error(`no board ${id}`);
+        made = make(current, [...(states[id]?.locked ?? [])]);
+        const refused = await how.check?.(current.config, made.config);
+        if (refused) throw new Error(refused);
+        return inner.replaceConfig({ id, config: made.config, source: how.source as never, summary: how.summary });
+      });
+      return { board: board as Board, made: made! };
+    },
     versions: (id) => inner.versions(id),
     // A restore puts back what was removed and keeps charts where they are now: a layout with tabs can't take a move yet.
     revertTo: (id, version) => through(id, () => inner.revertTo(id, version), { moves: "keep" }),

@@ -64,15 +64,32 @@ const MARKERS: Record<string, string[]> = {
 /** The question's language: the one picked in the menu, else Hindi for Devanagari, else the European language whose common words it uses most. */
 export function guessLanguage(q: string, picked?: string | null): string {
   if (picked && picked !== "auto") return picked.slice(0, 2).toLowerCase();
-  if (/[ऀ-ॿ]/.test(q)) return "hi";
+  return messageLanguage(q) ?? markerLanguage(q).best;
+}
+
+/** The European language whose common words a text uses most, and how clearly: its count against the runner-up's. */
+function markerLanguage(q: string): { best: string; score: number; second: number } {
   const words = tokens(normalise(q));
   let best = "en";
   let score = 0;
+  let second = 0;
   for (const [lang, list] of Object.entries(MARKERS)) {
     const n = words.filter((w) => list.includes(w)).length;
-    if (n > score) [best, score] = [lang, n];
+    if (n > score) [best, score, second] = [lang, n, score];
+    else if (n > second) second = n;
   }
-  return best;
+  return { best, score, second };
+}
+
+/**
+ * A message's language when its words say so clearly ("hi" for Devanagari; else English, French or Portuguese by
+ * their common words, one ahead of the others), else null. What the chat tells the model under Auto, so the reply
+ * follows the latest message rather than the language of the conversation so far.
+ */
+export function messageLanguage(q: string): string | null {
+  if (/[ऀ-ॿ]/.test(q)) return "hi";
+  const m = markerLanguage(q);
+  return m.score > m.second ? m.best : null;
 }
 
 // Words that lean on an earlier turn: "and for last week?", "show it as a line", "et pour hier ?". A question with one

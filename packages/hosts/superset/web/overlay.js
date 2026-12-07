@@ -2,7 +2,8 @@
 // tail_js_custom_extra.html (a template Superset documents as overridable).
 // On a dashboard it adds an "Ask Lenspack" button; the chat edits that
 // dashboard through the Lenspack server, and the dashboard is re-read in
-// place to show it (no page reload; see refreshInPlace).
+// place to show it (no page reload; see refreshInPlace). If the page still
+// draws a chart the saved dashboard no longer has, it reloads (checkInStep).
 // The chat floats over the dashboard (drag it by its header, resize it by the
 // grip in its bottom-left corner or from its left and top edges), or opens as a side panel that narrows Superset's page. Which one
 // is a setting (the gear in the chat's header), defaulting to the deployment's
@@ -33,11 +34,12 @@
 
   // The overlay's own words, in the chat's language: the same rule as chat.js (a pick in the chat's
   // menu, unless Superset's language changed since; else Superset's language; else the deployment's).
+  // {name} is the assistant's name and "ask" the button's label, from the deployment's brand (/_superset/info).
   var STRINGS = {
-    en: { ask: "Ask Lenspack", settings: "Chat settings", openAs: "Open as", float: "Floating window", dock: "Side panel", resize: "Drag to resize", reconnecting: "Reconnecting…", restarting: "Lenspack is restarting, reconnecting…" },
-    fr: { ask: "Demander à Lenspack", settings: "Réglages du chat", openAs: "Ouvrir en", float: "Fenêtre flottante", dock: "Panneau latéral", resize: "Faire glisser pour redimensionner", reconnecting: "Reconnexion…", restarting: "Lenspack redémarre, reconnexion…" },
-    pt: { ask: "Perguntar ao Lenspack", settings: "Opções do chat", openAs: "Abrir como", float: "Janela flutuante", dock: "Painel lateral", resize: "Arraste para redimensionar", reconnecting: "Reconexão…", restarting: "Lenspack em reinício, reconexão em curso…" },
-    hi: { ask: "Lenspack से पूछें", settings: "चैट सेटिंग्स", openAs: "ऐसे खोलें", float: "तैरती विंडो", dock: "साइड पैनल", resize: "आकार बदलने के लिए खींचें", reconnecting: "फिर से जुड़ रहे हैं…", restarting: "Lenspack फिर से शुरू हो रहा है, दोबारा जुड़ रहे हैं…" },
+    en: { ask: "Ask {name}", settings: "Chat settings", openAs: "Open as", float: "Floating window", dock: "Side panel", resize: "Drag to resize", reconnecting: "Reconnecting…", restarting: "{name} is restarting, reconnecting…", hello: "Hi! Ask me anything about this dashboard.", tryThis: "Try asking", hideHints: "Hide these hints" },
+    fr: { ask: "Demander à {name}", settings: "Réglages du chat", openAs: "Ouvrir en", float: "Fenêtre flottante", dock: "Panneau latéral", resize: "Faire glisser pour redimensionner", reconnecting: "Reconnexion…", restarting: "{name} redémarre, reconnexion…", hello: "Bonjour ! Posez-moi une question sur ce tableau de bord.", tryThis: "Essayez de demander", hideHints: "Masquer ces suggestions" },
+    pt: { ask: "Perguntar ao {name}", settings: "Opções do chat", openAs: "Abrir como", float: "Janela flutuante", dock: "Painel lateral", resize: "Arraste para redimensionar", reconnecting: "Reconexão…", restarting: "{name} em reinício, reconexão em curso…", hello: "Olá! Pergunte-me o que quiser sobre este painel.", tryThis: "Experimente perguntar", hideHints: "Esconder estas sugestões" },
+    hi: { ask: "{name} से पूछें", settings: "चैट सेटिंग्स", openAs: "ऐसे खोलें", float: "तैरती विंडो", dock: "साइड पैनल", resize: "आकार बदलने के लिए खींचें", reconnecting: "फिर से जुड़ रहे हैं…", restarting: "{name} फिर से शुरू हो रहा है, दोबारा जुड़ रहे हैं…", hello: "नमस्ते! इस डैशबोर्ड के बारे में मुझसे कुछ भी पूछें।", tryThis: "यह पूछकर देखें", hideHints: "ये सुझाव छिपाएँ" },
   };
   var adminLang = "auto";
   function pageLocale() {
@@ -59,7 +61,12 @@
     else l = adminLang;
     return STRINGS[l] ? l : STRINGS[page] ? page : "en";
   }
-  function t(k) { return (STRINGS[uiLang()] || STRINGS.en)[k] || STRINGS.en[k]; }
+  var brand = {};
+  function own() { return (brand.i18n && (brand.i18n[uiLang()] || brand.i18n.en)) || {}; }
+  function t(k) {
+    if (k === "ask" && own().buttonLabel) return own().buttonLabel;
+    return ((STRINGS[uiLang()] || STRINGS.en)[k] || STRINGS.en[k]).replace(/\{name\}/g, function () { return own().name || "Lenspack"; });
+  }
 
   var css = document.createElement("style");
   css.textContent =
@@ -67,6 +74,7 @@
     ".lpo-btn:hover{background:#156d84}" +
     ".lpo-btn.lpo-wait,.lpo-btn.lpo-wait:hover{background:#98a2b3;cursor:progress;box-shadow:0 4px 14px rgba(16,24,40,.14)}" +
     ".lpo-btn b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:6px;background:rgba(255,255,255,.2);font-size:12px}" +
+    ".lpo-btn b img{width:100%;height:100%;object-fit:contain;border-radius:inherit;display:block}" +
     ".lpo-panel{position:fixed;z-index:1002;background:#fff;display:none;box-sizing:border-box}" +
     ".lpo-panel.lpo-dock{top:0;right:0;bottom:0;width:var(--lpo-dw," + WIDTH + "px);max-width:100vw;box-shadow:-8px 0 24px rgba(16,24,40,.14);border-left:1px solid #e4e7ec}" +
     ".lpo-panel.lpo-float{right:20px;top:" + TOP + "px;width:420px;height:min(600px,calc(100vh - " + (TOP + 160) + "px));max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);border:1px solid #e4e7ec;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(16,24,40,.28)}" +
@@ -105,7 +113,23 @@
     ".lpo-panel[data-lp-theme=dark] .lpo-menu b{color:#98a2b3}" +
     ".lpo-panel[data-lp-theme=dark] .lpo-menu label:hover{background:#262a31}" +
     ".lpo-btn[data-lp-theme=dark]{box-shadow:0 6px 20px rgba(0,0,0,.55)}" +
-    "@media (max-width:800px){body.lpo-docked{margin-right:0!important}.lpo-rz,.lpo-grip{display:none}.lpo-panel.lpo-float,.lpo-panel.lpo-dock{top:0!important;left:0;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none;max-height:none;border-radius:0}}";
+    // Hints (the askHints switch): small speech bubbles above the button, a greeting then example questions.
+    ".lpo-hints{position:fixed;right:20px;bottom:76px;z-index:1001;display:flex;flex-direction:column;align-items:flex-end;gap:8px;max-width:min(300px,calc(100vw - 40px));font:13px/1.45 Inter,system-ui,sans-serif}" +
+    ".lpo-hint{background:#fff;color:#344054;border:1px solid #e4e7ec;border-radius:14px 14px 4px 14px;padding:9px 12px;box-shadow:0 6px 18px rgba(16,24,40,.12);opacity:0;transform:translateY(6px);transition:opacity .25s ease,transform .25s ease;text-align:left}" +
+    ".lpo-hint.on{opacity:1;transform:none}" +
+    ".lpo-hint small{display:block;font-size:11px;color:#667085;margin-bottom:2px}" +
+    "button.lpo-hint{cursor:pointer;font:inherit;background:#e8f4f7;border-color:#c4e3eb;color:#0f5a6d}" +
+    "button.lpo-hint:hover{background:#d5ecf2}" +
+    ".lpo-hint-row{display:flex;align-items:flex-start;gap:6px}" +
+    ".lpo-hint-x{border:0;background:none;color:#98a2b3;cursor:pointer;font:16px/1 system-ui,sans-serif;padding:2px 4px;border-radius:6px;opacity:0;transition:opacity .25s ease}" +
+    ".lpo-hints .lpo-hint-x.on{opacity:1}.lpo-hint-x:hover{color:#344054;background:#f2f4f7}" +
+    ".lpo-hints[data-lp-theme=dark] .lpo-hint{background:#1b1d21;color:#e6e8eb;border-color:#343842;box-shadow:0 6px 18px rgba(0,0,0,.5)}" +
+    ".lpo-hints[data-lp-theme=dark] .lpo-hint small{color:#98a2b3}" +
+    ".lpo-hints[data-lp-theme=dark] button.lpo-hint{background:#13343d;border-color:#1f5563;color:#bfe7f1}" +
+    ".lpo-hints[data-lp-theme=dark] button.lpo-hint:hover{background:#184450}" +
+    ".lpo-hints[data-lp-theme=dark] .lpo-hint-x:hover{color:#e6e8eb;background:#262a31}" +
+    "@media (prefers-reduced-motion:reduce){.lpo-hint,.lpo-hint-x{transition:none}}" +
+    "@media (max-width:800px){.lpo-hints{display:none}body.lpo-docked{margin-right:0!important}.lpo-rz,.lpo-grip{display:none}.lpo-panel.lpo-float,.lpo-panel.lpo-dock{top:0!important;left:0;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none;max-height:none;border-radius:0}}";
   document.head.appendChild(css);
 
   var btn = document.createElement("button");
@@ -114,8 +138,12 @@
   btn.lastChild.textContent = t("ask");
   var panel = document.createElement("div");
   panel.className = "lpo-panel";
+  var hints = document.createElement("div");
+  hints.className = "lpo-hints";
+  hints.hidden = true;
   document.body.appendChild(btn);
   document.body.appendChild(panel);
+  document.body.appendChild(hints);
 
   // Light or dark, as the page is: Superset 6 has a dark theme (its theme menu, or the browser's setting), and a
   // deployment can set its own colours, so the page's own background decides. Read again with every check below.
@@ -132,6 +160,7 @@
     theme = now;
     btn.setAttribute("data-lp-theme", now);
     panel.setAttribute("data-lp-theme", now);
+    hints.setAttribute("data-lp-theme", now);
   }
   pageTheme();
 
@@ -178,6 +207,7 @@
     down = on;
     if (!on) { delay = 1000; clearTimeout(timer); timer = null; pending = null; }
     btn.classList.toggle("lpo-wait", on);
+    if (on) hideHints();
     relabel();
     if (chat && chat.setOffline) chat.setOffline(on);
   }
@@ -185,6 +215,9 @@
   function failed(e, key) {
     if (seen !== key) return;
     if (e.kind === "signedout") { signedOut = true; return hideAll(); }
+    // Refused for this dashboard (not one the assistant is on, or not checked by Superset): no button, no panel,
+    // even when the last dashboard had them open.
+    if (e.kind === "stop") return hideAll();
     if (e.kind !== "retry") return;
     if (!down) setDown(true);
     if (panel.style.display !== "block") btn.style.display = "inline-flex";
@@ -201,10 +234,16 @@
 
   function loadChat(cb) {
     if (window.LenspackChat) return cb();
-    var s = document.createElement("script");
-    s.src = origin + "/chat.js";
-    s.onload = cb;
-    document.head.appendChild(s);
+    // mine.js ("My dashboards", "Saved layouts") first, so the panel finds it; the chat loads without it if it fails.
+    var m = document.createElement("script");
+    m.src = origin + "/mine.js";
+    m.onload = m.onerror = function () {
+      var s = document.createElement("script");
+      s.src = origin + "/chat.js";
+      s.onload = cb;
+      document.head.appendChild(s);
+    };
+    document.head.appendChild(m);
   }
   function relayout() {
     // Superset sizes its grid from the window; tell it the width changed.
@@ -385,6 +424,14 @@
   // Every translated word: text for menu entries, a tooltip and label for buttons.
   function relabel() {
     btn.lastChild.textContent = down ? t("reconnecting") : t("ask");
+    // The deployment's icon (an image's address, never markup), else the name's letter ("L" until the brand is heard).
+    var shown = btn.firstChild.querySelector("img");
+    if (brand.icon && (!shown || shown.getAttribute("src") !== brand.icon)) {
+      var img = document.createElement("img");
+      img.alt = "";
+      img.src = brand.icon;
+      btn.firstChild.replaceChildren(img);
+    } else if (!brand.icon) btn.firstChild.textContent = own().mark || (own().name ? "?" : "L");
     btn.title = down ? t("restarting") : "";
     panel.querySelectorAll(".lpo-t").forEach(function (n) {
       var words = t(n.dataset.t);
@@ -449,6 +496,7 @@
     var old = document.querySelector(DASH);
     if (!/\/superset\/dashboard\//.test(location.pathname) || !old) return reloadWhenIdle();
     refreshing = true;
+    var key = current && current.key;
     var y = window.scrollY;
     var state = window.history.state;
     function go(path) {
@@ -464,7 +512,7 @@
         if (now && now !== old && document.contains(now)) {
           refreshing = false;
           setTimeout(function () { window.scrollTo(0, y); }, 400);
-          return;
+          return checkInStep(key);
         }
         if (Date.now() - t0 > 12000) {
           refreshing = false;
@@ -474,11 +522,122 @@
       })();
     }, 80);
   }
+  // The charts the page draws, by their layout ids: each chart's title holds Superset's anchor link,
+  // <span class="anchor-link-container" id="CHART-…">, as each tab's does (openTabs), in Superset 5 and 6 alike.
+  function chartsOnPage() {
+    var out = [];
+    var root = document.querySelector(DASH);
+    if (root) root.querySelectorAll(".anchor-link-container[id^='CHART-']").forEach(function (n) { if (out.indexOf(n.id) < 0) out.push(n.id); });
+    return out;
+  }
+  // The charts the saved dashboard draws: those reached from its root in Superset's own layout (position_json),
+  // read as the viewer through Superset's API, below Superset's root ("/superset" when it runs under a path).
+  function savedCharts(key) {
+    return fetch(((current && current.supersetRoot) || "") + "/api/v1/dashboard/" + encodeURIComponent(key), { credentials: "same-origin", headers: { accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j || !j.result) return null;
+        var pos = JSON.parse(j.result.position_json || "{}");
+        var seen = {};
+        (function walk(id) {
+          var c = pos[id];
+          if (!c || seen[id]) return;
+          seen[id] = c.type;
+          (c.children || []).forEach(walk);
+        })("ROOT_ID");
+        return Object.keys(seen).filter(function (id) { return seen[id] === "CHART"; });
+      })
+      .catch(function () { return null; });
+  }
+  // After an in-place refresh, the page must match the saved dashboard. A chart it still draws that the saved layout no
+  // longer has (removed by the chat) means the refresh did not take: reload the page instead, the chat kept open and
+  // the open tab asked back. Checked twice, as Superset draws charts a moment after the grid.
+  function checkInStep(key) {
+    if (!key) return;
+    [1500, 4500].forEach(function (ms) {
+      setTimeout(function () {
+        if (refreshing || !current || current.key !== key) return;
+        savedCharts(key).then(function (saved) {
+          if (!saved || refreshing || !current || current.key !== key) return;
+          var stale = chartsOnPage().filter(function (id) { return saved.indexOf(id) < 0; });
+          if (stale.length) reloadWhenIdle();
+        });
+      }, ms);
+    });
+  }
   function reloadWhenIdle() {
     var goBtn = panel.querySelector(".lpc-go");
     if (goBtn && goBtn.disabled) return setTimeout(reloadWhenIdle, 500);
     window.history.replaceState(window.history.state, "", withOpenTab());
     location.reload();
+  }
+  // ---- Hints (the askHints switch, off by default): a greeting and two of the pack's example questions in speech
+  // bubbles above the button, a moment after it shows. A question opens the chat and asks it. Once per dashboard per
+  // tab (sessionStorage); not again for a week once this browser opened the chat or closed the hints (localStorage).
+  var HINTS = "lenspack-hints-quiet-until", HINTS_SEEN = "lenspack-hints-seen";
+  var WEEK = 7 * 24 * 3600 * 1000;
+  var hintTimers = [];
+  function quietHints() { save(HINTS, String(Date.now() + WEEK)); hideHints(); }
+  function hideHints() {
+    hintTimers.forEach(clearTimeout);
+    hintTimers = [];
+    hints.hidden = true;
+    hints.textContent = "";
+  }
+  function examplesHere() {
+    var ex = current && current.examples;
+    if (Array.isArray(ex)) return ex;
+    if (!ex || typeof ex !== "object") return [];
+    return ex[uiLang()] || ex.en || Object.values(ex)[0] || [];
+  }
+  function showHints() {
+    hideHints();
+    if (features.askHints !== true || !current || down || panel.style.display === "block") return;
+    if (+(load(HINTS) || 0) > Date.now()) return;
+    var seenHere = [];
+    try { seenHere = JSON.parse(sessionStorage.getItem(HINTS_SEEN) || "[]"); } catch (e) {}
+    if (seenHere.indexOf(current.key) >= 0) return;
+    try { sessionStorage.setItem(HINTS_SEEN, JSON.stringify(seenHere.concat([current.key]).slice(-50))); } catch (e) {}
+    var key = current.key;
+    var row = document.createElement("div");
+    row.className = "lpo-hint-row";
+    var x = document.createElement("button");
+    x.type = "button";
+    x.className = "lpo-hint-x";
+    x.textContent = "×";
+    x.title = t("hideHints");
+    x.setAttribute("aria-label", x.title);
+    x.onclick = quietHints;
+    var hello = document.createElement("div");
+    hello.className = "lpo-hint";
+    hello.setAttribute("role", "status");
+    hello.textContent = t("hello");
+    row.append(x, hello);
+    var bubbles = [hello];
+    hints.append(row);
+    examplesHere().slice(0, 2).forEach(function (q) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "lpo-hint";
+      var small = document.createElement("small");
+      small.textContent = t("tryThis");
+      b.append(small, document.createTextNode("“" + q + "”"));
+      b.onclick = function () {
+        quietHints();
+        open();
+        // The chat mounts after its script loads: ask once it is there, the way an example chip does.
+        (function ask(n) {
+          if (chat && current && current.key === key) return chat.send(q);
+          if (n > 0) setTimeout(function () { ask(n - 1); }, 100);
+        })(50);
+      };
+      hints.append(b);
+      bubbles.push(b);
+    });
+    hints.hidden = false;
+    bubbles.forEach(function (b, i) {
+      hintTimers.push(setTimeout(function () { b.classList.add("on"); if (i === 0) x.classList.add("on"); }, 1200 + i * 700));
+    });
   }
   function open() {
     if (!current) {
@@ -487,6 +646,7 @@
       return;
     }
     sessionStorage.setItem(OPEN, current.key);
+    if (!hints.hidden) quietHints();
     panel.style.display = "block";
     btn.style.display = "none";
     place();
@@ -495,7 +655,7 @@
         mounted = current.board;
         menu = null;
         chat = window.LenspackChat.mount(panel, {
-          api: origin, pack: current.pack, board: current.board, title: current.title, examples: current.examples,
+          api: origin, pack: current.pack, board: current.board, title: current.title, examples: current.examples, brand: brand, supersetRoot: current.supersetRoot,
           onClose: close,
           onChanged: refreshInPlace,
           tabs: openTabs,
@@ -519,6 +679,7 @@
     clearTimeout(timer);
     timer = pending = null;
     if (down) setDown(false);
+    hideHints();
     btn.style.display = "none";
     panel.style.display = "none";
     place();
@@ -531,6 +692,7 @@
     var key = m ? m[1] : null;
     if (key === seen) return;
     seen = key;
+    hideHints();
     if (!key || /[?&]standalone=/.test(location.search) || signedOut) return hideAll();
     current = null;
     clearTimeout(timer);
@@ -546,20 +708,28 @@
       if (seen !== key) return;
       if (b.error) { if (down) setDown(false); btn.style.display = "none"; return; }
       features = info.features || {};
+      brand = info.brand || {};
       if (features.overlay === false) { if (down) setDown(false); return hideAll(); }
       var again = !!current && current.board === b.board;
-      current = { key: key, board: b.board, title: b.title, pack: info.pack, examples: info.examplesByLang || info.examples };
+      // supersetRoot: where Superset runs on its host ("" or "/superset"), for links to Superset's own pages.
+      // The dashboard picks the pack its questions go to (bind says which); a server from before packs says it in info.
+      current = { key: key, board: b.board, title: b.title, pack: b.pack || info.pack, examples: b.examplesByLang || info.examplesByLang || info.examples, supersetRoot: info.supersetRoot || "" };
       lastHealth = Date.now();
       if (down) setDown(false);
       // Back after a restart with the chat already showing: nothing more to do.
       if (again && panel.style.display === "block") return;
-      if (info.language && info.language.default) adminLang = info.language.default;
+      // The default language on this dashboard: its pack's own (bind says it), else the deployment's.
+      var dflt = (b.language && b.language.default) || (info.language && info.language.default);
+      if (dflt) adminLang = dflt;
       relabel();
       // The deployment's default applies until this browser has chosen.
       adminDefault = info.panel === "dock" ? "dock" : "float";
       if (chosen !== "dock" && chosen !== "float") mode = adminDefault;
       if (sessionStorage.getItem(OPEN) === key) open();
-      else btn.style.display = "inline-flex";
+      else {
+        btn.style.display = "inline-flex";
+        showHints();
+      }
     }).catch(function (e) { failed(e, key); });
   }
   btn.onclick = open;

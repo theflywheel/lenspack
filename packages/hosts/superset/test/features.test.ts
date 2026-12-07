@@ -14,10 +14,10 @@ import { settingsStore } from "@lenspack/serve";
 const dir = () => join(mkdtempSync(join(tmpdir(), "lp-features-")), "state");
 
 describe("off switches", () => {
-  it("are all on by default, but the daily review, which costs money, is off", () => {
+  it("are all on by default, but the daily review, which costs money, the two tab switches and the button hints are off", () => {
     const f = features({ settings: settingsStore(dir()) });
-    const { "review.daily": daily, ...rest } = f.values();
-    expect(daily).toBe(false);
+    const { "review.daily": daily, chatTabs, playground, askHints, ...rest } = f.values();
+    expect([daily, chatTabs, playground, askHints]).toEqual([false, false, false, false]);
     expect(Object.values(rest).every(Boolean)).toBe(true);
     expect(Object.keys(f.values())).toEqual([...FEATURES]);
   });
@@ -77,7 +77,7 @@ describe("what the server refuses when a switch is off", () => {
     const admin = as({ u: "admin", a: true, e: true });
     expect(canEdit(admin, "superset")).toBe(true);
     expect(canEdit(admin, "signed-in", false)).toBe(false);
-    expect(callerOf(admin, "signed-in", false)).toEqual({ user: "admin", roles: ["admin"], usage: true, readOnly: EDITS_OFF_MESSAGE });
+    expect(callerOf(admin, "signed-in", false)).toEqual({ user: "admin", roles: ["Admin"], readOnly: EDITS_OFF_MESSAGE });
   });
 
   const DATASETS: SupersetDataset[] = [
