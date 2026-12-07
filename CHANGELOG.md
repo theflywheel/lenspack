@@ -11,6 +11,21 @@ brought it.
 
 ### 7 December 2026
 
+- **Share a board with people by name (standalone server).** A board's owner can share it with named people, with
+  everyone signed in, or both; everyone is off until the owner ticks it. Names match in any case, the names that
+  open a pack are kept as suggestions across restarts, and someone else's board says how it reached you ("Shared
+  with you", "Shared with everyone"). A board outside a person's board scope stays hidden however it is shared.
+  Nothing to change to upgrade. See [Sharing a board](docs/access/rights.md#sharing-a-board).
+  ([#76](https://github.com/theflywheel/lenspack/pull/76))
+- **CSV and Excel downloads, off by default.** With `export: true`, each data widget gets a download button, and each
+  data call in a chat answer's "How this was worked out" gets "Download all rows: CSV · Excel". A file holds every
+  row up to a server limit, under the board's filters, and a chat answer's file uses the window the answer ran with.
+  Who may download is a rights rule like the others. See [Downloads](docs/features/downloads.md).
+  ([#149](https://github.com/theflywheel/lenspack/pull/149))
+- **A board date range on a time dimension.** A `daterange` filter's `field` may now be a time dimension, not only
+  `time`, so one board can take two ranges, such as "joined between A and B" and "no renewal through C". `match:
+  within` (the default) keeps values inside the picked days; `match: after` keeps values after the picked day.
+  Boards that filter on `time` are unchanged. ([#150](https://github.com/theflywheel/lenspack/pull/150))
 - **The chat menu's "Hold for" list opens in the floating panel.** Pressing a control in the panel's header, such as the
   language menu's choices or its "Hold for" list, started dragging the window instead, so the list never opened.
   The header still moves the window from anywhere else. Nothing to change to upgrade.
