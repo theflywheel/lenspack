@@ -11,6 +11,10 @@
 .lpc [hidden]{display:none!important}
 .lpc-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--lpc-line)}
 .lpc-mark{width:26px;height:26px;border-radius:7px;background:var(--lpc-acc);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+.lpc-mark.lpc-icon{background:none}
+.lpc-mark img{width:100%;height:100%;object-fit:contain;border-radius:inherit;display:block}
+.lpc-by{display:block;padding:0 14px 8px;font-size:11px;color:var(--lpc-mute);text-decoration:none;text-align:right}
+.lpc-by:hover{text-decoration:underline}
 .lpc-ttl{flex:1;min-width:0}
 .lpc-ttl b{display:block;font-size:14px}
 .lpc-ttl span{display:block;color:var(--lpc-mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -107,7 +111,7 @@
 [data-lp-theme=dark] .lpc-menu{box-shadow:0 8px 24px rgba(0,0,0,.5)}
 `;
 
-  // "How this was worked out" under an answer (docs/explain.md): its own styles and words, so the
+  // "How this was worked out" under an answer (docs/features/explain.md): its own styles and words, so the
   // rest of the panel's are left as they are.
   const EXPLAIN_CSS = `
 .lpc-ex{align-self:stretch;min-width:0;max-width:100%;margin:-4px 0 0;font-size:12.5px}
@@ -137,71 +141,84 @@
 [data-lp-theme=dark] .lpc-ex-btn{color:#3fb1cc}
 `;
   const EXPLAIN_STRINGS = {
-    en: { toggle: "How this was worked out", sql: "SQL that ran", request: "Request that ran", copy: "Copy", copied: "Copied", values: "Values", rows: "Showing {0} of {1} rows", allRows: "{0} rows", oneRow: "1 row", noRows: "No rows came back.", saved: "Saved answer, data as of {0}", cached: "Answered from the source's cache, data as of {0}", more: "{0} more data calls are not shown.", call: "Data call {0}", filters: "Dashboard filters when you asked", applied: "applied", notApplied: "not applied to these numbers" },
-    fr: { toggle: "Comment ce résultat a été obtenu", sql: "SQL exécuté", request: "Requête exécutée", copy: "Copier", copied: "Copié", values: "Valeurs", rows: "{0} lignes affichées sur {1}", allRows: "{0} lignes", oneRow: "1 ligne", noRows: "Aucune ligne renvoyée.", saved: "Réponse enregistrée, données au {0}", cached: "Réponse tirée du cache de la source, données au {0}", more: "{0} autres appels de données ne sont pas affichés.", call: "Appel de données {0}", filters: "Filtres du tableau de bord au moment de la question", applied: "appliqué", notApplied: "non appliqué à ces chiffres" },
-    hi: { toggle: "यह कैसे निकाला गया", sql: "चलाया गया SQL", request: "चलाया गया अनुरोध", copy: "कॉपी करें", copied: "कॉपी हो गया", values: "मान", rows: "{1} में से {0} पंक्तियाँ दिखाई गईं", allRows: "{0} पंक्तियाँ", oneRow: "1 पंक्ति", noRows: "कोई पंक्ति नहीं मिली।", saved: "सहेजा गया जवाब, डेटा {0} तक का", cached: "स्रोत के कैश से जवाब, डेटा {0} तक का", more: "{0} और डेटा कॉल नहीं दिखाए गए।", call: "डेटा कॉल {0}", filters: "पूछते समय डैशबोर्ड के फ़िल्टर", applied: "लागू", notApplied: "इन संख्याओं पर लागू नहीं" },
-    pt: { toggle: "Como este resultado foi obtido", sql: "SQL executado", request: "Pedido executado", copy: "Copiar", copied: "Copiado", values: "Valores", rows: "{0} de {1} linhas mostradas", allRows: "{0} linhas", oneRow: "1 linha", noRows: "Nenhuma linha devolvida.", saved: "Resposta gravada, dados de {0}", cached: "Resposta da cache da fonte, dados de {0}", more: "Mais {0} chamadas de dados não são mostradas.", call: "Chamada de dados {0}", filters: "Filtros do painel no momento da pergunta", applied: "aplicado", notApplied: "não aplicado a estes números" },
+    en: { toggle: "How this was worked out", sql: "SQL that ran", request: "Request that ran", copy: "Copy", copied: "Copied", values: "Values", rows: "Showing {0} of {1} rows", allRows: "{0} rows", oneRow: "1 row", noRows: "No rows came back.", saved: "Saved answer · numbers read at {0}", cached: "Answered from the source's cache, data as of {0}", more: "{0} more data calls are not shown.", call: "Data call {0}", filters: "Dashboard filters when you asked", applied: "applied", notApplied: "not applied to these numbers", unused: "{0} more dashboard filter(s) on fields this assistant does not use: not applied to these numbers" },
+    fr: { toggle: "Comment ce résultat a été obtenu", sql: "SQL exécuté", request: "Requête exécutée", copy: "Copier", copied: "Copié", values: "Valeurs", rows: "{0} lignes affichées sur {1}", allRows: "{0} lignes", oneRow: "1 ligne", noRows: "Aucune ligne renvoyée.", saved: "Réponse enregistrée · chiffres lus à {0}", cached: "Réponse tirée du cache de la source, données au {0}", more: "{0} autres appels de données ne sont pas affichés.", call: "Appel de données {0}", filters: "Filtres du tableau de bord au moment de la question", applied: "appliqué", notApplied: "non appliqué à ces chiffres", unused: "{0} autre(s) filtre(s) du tableau de bord sur des champs que cet assistant n'utilise pas : non appliqué(s) à ces chiffres" },
+    hi: { toggle: "यह कैसे निकाला गया", sql: "चलाया गया SQL", request: "चलाया गया अनुरोध", copy: "कॉपी करें", copied: "कॉपी हो गया", values: "मान", rows: "{1} में से {0} पंक्तियाँ दिखाई गईं", allRows: "{0} पंक्तियाँ", oneRow: "1 पंक्ति", noRows: "कोई पंक्ति नहीं मिली।", saved: "सहेजा गया जवाब · संख्याएँ {0} पर पढ़ी गईं", cached: "स्रोत के कैश से जवाब, डेटा {0} तक का", more: "{0} और डेटा कॉल नहीं दिखाए गए।", call: "डेटा कॉल {0}", filters: "पूछते समय डैशबोर्ड के फ़िल्टर", applied: "लागू", notApplied: "इन संख्याओं पर लागू नहीं", unused: "उन फ़ील्ड पर डैशबोर्ड के {0} और फ़िल्टर जिनका यह सहायक उपयोग नहीं करता: इन संख्याओं पर लागू नहीं" },
+    pt: { toggle: "Como este resultado foi obtido", sql: "SQL executado", request: "Pedido executado", copy: "Copiar", copied: "Copiado", values: "Valores", rows: "{0} de {1} linhas mostradas", allRows: "{0} linhas", oneRow: "1 linha", noRows: "Nenhuma linha devolvida.", saved: "Resposta gravada · números lidos às {0}", cached: "Resposta da cache da fonte, dados de {0}", more: "Mais {0} chamadas de dados não são mostradas.", call: "Chamada de dados {0}", filters: "Filtros do painel no momento da pergunta", applied: "aplicado", notApplied: "não aplicado a estes números", unused: "Mais {0} filtro(s) do painel em campos que este assistente não usa: não aplicado(s) a estes números" },
   };
 
   // The panel's words, by language. "auto" shows the page's language (Superset's, else the
-  // browser's) when it is one of these, else English. Tool names stay as the model's steps.
+  // browser's) when it is one of these, else English. The step lines' words are in TOOL, below.
+  // {name} is the assistant's name, and the title is the button's label: both from the deployment's brand.
   const STRINGS = {
     en: {
-      title: "Ask Lenspack", sub: "Superset dashboard", close: "Close", placeholder: "Ask for a chart, a change, or a number…", send: "Send",
+      title: "Ask {name}", sub: "Superset dashboard", close: "Close", placeholder: "Ask for a chart, a change, or a number…", send: "Send",
       intro: "Changes you ask for are saved to this Superset dashboard. The numbers come from Superset's own metrics.",
-      working: "Working…", reviewing: "Reviewing the result…", noAnswer: "(no answer)", wrong: "Something went wrong", unreachable: "Could not reach Lenspack: {0}",
+      working: "Working…", reviewing: "Reviewing the result…", noAnswer: "(no answer)", wrong: "Something went wrong", unreachable: "Could not reach {name}: {0}",
       saved: "Saved to Superset.", savedRefreshing: "Saved to Superset. Refreshing the dashboard…", savedLater: "Saved to Superset. The dashboard refreshes when the reviewer finishes.",
       language: "Language", auto: "Auto", autoHelp: "Speak or type in any language; replies follow it.", pickedHelp: "Speech is transcribed as {0}, and replies are in {0}.", space: "Hold Space to talk", spaceHelp: "Hold Space for {0} s, even while typing; a quick press types a space. Or hold the mic button.", holdFor: "Hold for", holdDefault: "{0} s (default)", keepHolding: "Keep holding to talk…", newChat: "New chat", newChatHelp: "New chat: clear this conversation (the dashboard stays as it is)", cleared: "Chat cleared.", undo: "Undo", followSuperset: "Following Superset's language: {0}. Pick one here to use another.", adminDefault: "This deployment's default: {0}. Pick one here to use another.", unsureLang: "Couldn't tell which language that was: pick one in the language menu and try again.", missedIn: "Didn't catch that in {0}: try again.",
       mic: "Speak (click to start and stop, or hold)", micNeedsHttps: "The microphone needs a secure (https) page", micUnsupported: "This browser cannot record audio",
       listening: "Listening… {0}", transcribing: "Transcribing…", tooShort: "Nothing was recorded. Hold the mic or click it, speak, then stop.", heard: "Check the text, then send.", nothingHeard: "No speech was recognised. Try again a little closer to the microphone.",
       denied: "Microphone access is blocked. Allow it for this site in the browser (the icon left of the address), then try again.", noMic: "No microphone was found.", sttFailed: "Transcription failed: {0}", sttOff: "Speech to text is not set up on this server.",
       cost: "≈ ${0}", costTitle: "Estimated cost of this answer, from list prices", costTokens: "{0}: {1} tokens in, {2} out", costSpeech: "includes speech to text, ${0}", costUnpriced: "some calls have no price and are not counted", sessionCost: "This session: ≈ ${0} for {1} answers (estimate from list prices)",
-      restarting: "Lenspack is restarting, reconnecting…", lost: "The connection to Lenspack was lost before the answer finished (it may be restarting).", retry: "Retry",
-      busyWait: "Busy, about {0} s (number {1} in line)…", waitEdit: "Waiting for another edit on this dashboard…", busyFull: "Lenspack is too busy right now. Try again in a minute, or pick a common question below: those are answered at once.",
-      savedAnswer: "Saved answer, data as of {0}", savedEdit: "Saved change, made as before", savedTitle: "Answered from an earlier answer to the same question, with the numbers read again. No AI model was used.", askFresh: "Ask fresh", askFreshTitle: "Have the assistant work this out again from scratch",
+      restarting: "{name} is restarting, reconnecting…", lost: "The connection to {name} was lost before the answer finished (it may be restarting).", retry: "Retry",
+      checking: "The connection dropped. Checking whether your change was made…", recoveredChange: "Your change was made: {0}. The connection dropped before the reply finished.", recoveredAnswer: "The connection dropped before the reply finished; this is the answer it was sending.", changedMeanwhile: "The dashboard changed while the connection was down: {0}. The page now shows it. If that was not your change, ask again.",
+      removedW: "removed “{0}”", addedW: "added “{0}”", changedW: "changed “{0}”", otherW: "changed the dashboard",
+      secs: "{0} s", tooMany: "Too many requests right now. Wait a minute, then send it again.", budgetUsed: "Chat has used today's budget. It resets at 00:00 UTC.",
+      busyWait: "Busy, about {0} s (number {1} in line)…", waitEdit: "Waiting for another edit on this dashboard…", busyFull: "{name} is too busy right now. Try again in a minute, or pick a common question below: those are answered at once.",
+      savedAnswer: "Saved answer · numbers read at {0}", savedEdit: "Saved change, made as before", savedTitle: "Answered from an earlier answer, with the numbers read again just now. No AI model was used.", savedTitleAsIs: "The answer given a few minutes ago to the same question, shown again as it was. No query ran and no AI model was used.", savedTitleModel: "Answered from an earlier answer, with the numbers read again just now. A small AI model matched your question to it or worded the reply.", savedEditTitle: "The same change as one made before on a dashboard like this one, made again. No AI model was used.", askFresh: "Ask fresh", askFreshTitle: "Have the assistant work this out again from scratch",
     },
     fr: {
-      title: "Demander à Lenspack", sub: "Tableau de bord Superset", close: "Fermer", placeholder: "Demandez un graphique, une modification ou un chiffre…", send: "Envoyer",
+      title: "Demander à {name}", sub: "Tableau de bord Superset", close: "Fermer", placeholder: "Demandez un graphique, une modification ou un chiffre…", send: "Envoyer",
       intro: "Les modifications demandées sont enregistrées dans ce tableau de bord Superset. Les chiffres viennent des métriques de Superset.",
-      working: "En cours…", reviewing: "Vérification du résultat…", noAnswer: "(pas de réponse)", wrong: "Un problème est survenu", unreachable: "Impossible de joindre Lenspack : {0}",
+      working: "En cours…", reviewing: "Vérification du résultat…", noAnswer: "(pas de réponse)", wrong: "Un problème est survenu", unreachable: "Impossible de joindre {name} : {0}",
       saved: "Enregistré dans Superset.", savedRefreshing: "Enregistré dans Superset. Actualisation du tableau de bord…", savedLater: "Enregistré dans Superset. Le tableau de bord s'actualise à la fin de la vérification.",
       language: "Langue", auto: "Auto", autoHelp: "Parlez ou écrivez dans n'importe quelle langue ; les réponses suivent.", pickedHelp: "La voix est transcrite en {0} et les réponses sont en {0}.", space: "Maintenir Espace pour parler", spaceHelp: "Maintenez Espace {0} s, même en écrivant ; un appui bref tape une espace. Ou maintenez le bouton micro.", holdFor: "Durée", holdDefault: "{0} s (par défaut)", keepHolding: "Maintenez pour parler…", newChat: "Nouvelle discussion", newChatHelp: "Nouvelle discussion : effacer cette conversation (le tableau de bord reste tel quel)", cleared: "Discussion effacée.", undo: "Annuler", followSuperset: "Suit la langue de Superset : {0}. Choisissez-en une ici pour en changer.", adminDefault: "Langue par défaut de ce déploiement : {0}. Choisissez-en une ici pour en changer.", unsureLang: "Impossible de savoir quelle langue c'était : choisissez-en une dans le menu des langues et réessayez.", missedIn: "Pas compris en {0} : réessayez.",
       mic: "Parler (cliquer pour démarrer et arrêter, ou maintenir)", micNeedsHttps: "Le micro nécessite une page sécurisée (https)", micUnsupported: "Ce navigateur ne peut pas enregistrer le son",
       listening: "À l'écoute… {0}", transcribing: "Transcription…", tooShort: "Rien n'a été enregistré. Maintenez ou cliquez le micro, parlez, puis arrêtez.", heard: "Vérifiez le texte, puis envoyez.", nothingHeard: "Aucune parole reconnue. Réessayez un peu plus près du micro.",
       denied: "L'accès au micro est bloqué. Autorisez-le pour ce site dans le navigateur (l'icône à gauche de l'adresse), puis réessayez.", noMic: "Aucun micro trouvé.", sttFailed: "La transcription a échoué : {0}", sttOff: "La reconnaissance vocale n'est pas configurée sur ce serveur.",
       cost: "≈ {0} $", costTitle: "Coût estimé de cette réponse, d'après les prix publics", costTokens: "{0} : {1} jetons en entrée, {2} en sortie", costSpeech: "dont reconnaissance vocale : {0} $", costUnpriced: "certains appels n'ont pas de prix et ne sont pas comptés", sessionCost: "Cette session : ≈ {0} $ pour {1} réponses (estimation d'après les prix publics)",
-      restarting: "Lenspack redémarre, reconnexion…", lost: "La connexion à Lenspack a été perdue avant la fin de la réponse (il redémarre peut-être).", retry: "Réessayer",
-      busyWait: "Occupé, environ {0} s (n° {1} dans la file)…", waitEdit: "En attente d'une autre modification de ce tableau de bord…", busyFull: "Lenspack est très sollicité en ce moment. Réessayez dans une minute, ou choisissez une question courante ci-dessous : elles ont une réponse immédiate.",
-      savedAnswer: "Réponse enregistrée, données du {0}", savedEdit: "Modification enregistrée, refaite comme avant", savedTitle: "Réponse tirée d'une réponse précédente à la même question, avec les chiffres relus. Aucun modèle d'IA n'a été utilisé.", askFresh: "Redemander", askFreshTitle: "Faire refaire la réponse par l'assistant depuis le début",
+      restarting: "{name} redémarre, reconnexion…", lost: "La connexion à {name} a été perdue avant la fin de la réponse (il redémarre peut-être).", retry: "Réessayer",
+      checking: "La connexion a été coupée. Vérification de votre modification…", recoveredChange: "Votre modification a été faite : {0}. La connexion a été coupée avant la fin de la réponse.", recoveredAnswer: "La connexion a été coupée avant la fin de la réponse ; voici la réponse qui était envoyée.", changedMeanwhile: "Le tableau de bord a changé pendant la coupure : {0}. La page l'affiche maintenant. Si ce n'était pas votre modification, redemandez.",
+      removedW: "« {0} » retiré", addedW: "« {0} » ajouté", changedW: "« {0} » modifié", otherW: "tableau de bord modifié",
+      secs: "{0} s", tooMany: "Trop de demandes en ce moment. Attendez une minute, puis renvoyez la question.", budgetUsed: "Le budget du jour du chat est épuisé. Il repart à zéro à 00:00 UTC.",
+      busyWait: "Occupé, environ {0} s (n° {1} dans la file)…", waitEdit: "En attente d'une autre modification de ce tableau de bord…", busyFull: "{name} est très sollicité en ce moment. Réessayez dans une minute, ou choisissez une question courante ci-dessous : elles ont une réponse immédiate.",
+      savedAnswer: "Réponse enregistrée · chiffres lus à {0}", savedEdit: "Modification enregistrée, refaite comme avant", savedTitle: "Réponse tirée d'une réponse précédente, avec les chiffres relus à l'instant. Aucun modèle d'IA n'a été utilisé.", savedTitleAsIs: "La réponse donnée il y a quelques minutes à la même question, affichée telle quelle. Aucune requête n'a été exécutée et aucun modèle d'IA n'a été utilisé.", savedTitleModel: "Réponse tirée d'une réponse précédente, avec les chiffres relus à l'instant. Un petit modèle d'IA a rapproché votre question de celle-ci ou rédigé la réponse.", savedEditTitle: "La même modification qu'une modification faite avant sur un tableau de bord identique, refaite. Aucun modèle d'IA n'a été utilisé.", askFresh: "Redemander", askFreshTitle: "Faire refaire la réponse par l'assistant depuis le début",
     },
     hi: {
-      title: "Lenspack से पूछें", sub: "Superset डैशबोर्ड", close: "बंद करें", placeholder: "चार्ट, बदलाव या कोई संख्या पूछें…", send: "भेजें",
+      title: "{name} से पूछें", sub: "Superset डैशबोर्ड", close: "बंद करें", placeholder: "चार्ट, बदलाव या कोई संख्या पूछें…", send: "भेजें",
       intro: "आप जो बदलाव कहेंगे, वे इसी Superset डैशबोर्ड में सेव होंगे। संख्याएँ Superset के अपने मेट्रिक्स से आती हैं।",
-      working: "काम चल रहा है…", reviewing: "नतीजे की जाँच हो रही है…", noAnswer: "(कोई जवाब नहीं)", wrong: "कुछ गड़बड़ हो गई", unreachable: "Lenspack तक नहीं पहुँच सके: {0}",
+      working: "काम चल रहा है…", reviewing: "नतीजे की जाँच हो रही है…", noAnswer: "(कोई जवाब नहीं)", wrong: "कुछ गड़बड़ हो गई", unreachable: "{name} तक नहीं पहुँच सके: {0}",
       saved: "Superset में सेव हो गया।", savedRefreshing: "Superset में सेव हो गया। डैशबोर्ड रीफ़्रेश हो रहा है…", savedLater: "Superset में सेव हो गया। जाँच पूरी होने पर डैशबोर्ड रीफ़्रेश होगा।",
       language: "भाषा", auto: "ऑटो", autoHelp: "किसी भी भाषा में बोलें या लिखें; जवाब उसी भाषा में आएगा।", pickedHelp: "आवाज़ {0} में लिखी जाएगी और जवाब {0} में आएँगे।", space: "बोलने के लिए Space दबाकर रखें", spaceHelp: "टाइप करते हुए भी Space को {0} सेकंड दबाकर रखें; जल्दी दबाने से स्पेस टाइप होता है। या माइक बटन दबाकर रखें।", holdFor: "कितनी देर", holdDefault: "{0} सेकंड (डिफ़ॉल्ट)", keepHolding: "बोलने के लिए दबाए रखें…", newChat: "नई बातचीत", newChatHelp: "नई बातचीत: यह बातचीत मिटाएँ (डैशबोर्ड जैसा है वैसा रहेगा)", cleared: "बातचीत मिटा दी गई।", undo: "वापस लाएँ", followSuperset: "Superset की भाषा: {0}। कोई और भाषा चाहिए तो यहाँ चुनें।", adminDefault: "इस डिप्लॉयमेंट की डिफ़ॉल्ट भाषा: {0}। कोई और भाषा चाहिए तो यहाँ चुनें।", unsureLang: "पता नहीं चला कि यह कौन सी भाषा थी: भाषा मेनू में एक चुनें और फिर से कोशिश करें।", missedIn: "{0} में समझ नहीं आया: फिर से कोशिश करें।",
       mic: "बोलें (शुरू और बंद करने के लिए क्लिक करें, या दबाकर रखें)", micNeedsHttps: "माइक के लिए सुरक्षित (https) पेज चाहिए", micUnsupported: "यह ब्राउज़र आवाज़ रिकॉर्ड नहीं कर सकता",
       listening: "सुन रहे हैं… {0}", transcribing: "लिखा जा रहा है…", tooShort: "कुछ रिकॉर्ड नहीं हुआ। माइक दबाकर रखें या क्लिक करें, बोलें, फिर रोकें।", heard: "टेक्स्ट जाँचें, फिर भेजें।", nothingHeard: "कोई आवाज़ पहचानी नहीं गई। माइक के थोड़ा पास से फिर कोशिश करें।",
       denied: "माइक की अनुमति बंद है। ब्राउज़र में इस साइट के लिए अनुमति दें (पते के बाईं ओर का आइकन), फिर कोशिश करें।", noMic: "कोई माइक नहीं मिला।", sttFailed: "लिखना नहीं हो सका: {0}", sttOff: "इस सर्वर पर स्पीच-टू-टेक्स्ट सेट नहीं है।",
-      busyWait: "व्यस्त, लगभग {0} सेकंड (कतार में {1}वें)…", waitEdit: "इस डैशबोर्ड पर दूसरे बदलाव के पूरा होने का इंतज़ार…", busyFull: "Lenspack अभी बहुत व्यस्त है। एक मिनट बाद फिर कोशिश करें, या नीचे कोई आम सवाल चुनें: उनका जवाब तुरंत मिलता है।",
-      savedAnswer: "सहेजा गया जवाब, डेटा {0} तक का", savedEdit: "सहेजा गया बदलाव, पहले की तरह किया गया", savedTitle: "यह जवाब इसी सवाल के पिछले जवाब से बना है, संख्याएँ फिर से पढ़ी गईं। किसी AI मॉडल का उपयोग नहीं हुआ।", askFresh: "नए सिरे से पूछें", askFreshTitle: "सहायक से जवाब शुरू से दोबारा बनवाएँ",
+      busyWait: "व्यस्त, लगभग {0} सेकंड (कतार में {1}वें)…", waitEdit: "इस डैशबोर्ड पर दूसरे बदलाव के पूरा होने का इंतज़ार…", busyFull: "{name} अभी बहुत व्यस्त है। एक मिनट बाद फिर कोशिश करें, या नीचे कोई आम सवाल चुनें: उनका जवाब तुरंत मिलता है।",
+      savedAnswer: "सहेजा गया जवाब · संख्याएँ {0} पर पढ़ी गईं", savedEdit: "सहेजा गया बदलाव, पहले की तरह किया गया", savedTitle: "यह जवाब पिछले जवाब से बना है, संख्याएँ अभी फिर से पढ़ी गईं। किसी AI मॉडल का उपयोग नहीं हुआ।", savedTitleAsIs: "इसी सवाल का कुछ मिनट पहले दिया गया जवाब, जैसा था वैसा ही। न कोई क्वेरी चली, न किसी AI मॉडल का उपयोग हुआ।", savedTitleModel: "यह जवाब पिछले जवाब से बना है, संख्याएँ अभी फिर से पढ़ी गईं। एक छोटे AI मॉडल ने आपके सवाल को उससे मिलाया या जवाब लिखा।", savedEditTitle: "ऐसे ही डैशबोर्ड पर पहले किया गया वही बदलाव, फिर से किया गया। किसी AI मॉडल का उपयोग नहीं हुआ।", askFresh: "नए सिरे से पूछें", askFreshTitle: "सहायक से जवाब शुरू से दोबारा बनवाएँ",
       cost: "≈ ${0}", costTitle: "इस जवाब की अनुमानित लागत, सूची कीमतों के आधार पर", costTokens: "{0}: {1} टोकन इनपुट, {2} आउटपुट", costSpeech: "इसमें स्पीच-टू-टेक्स्ट ${0} शामिल है", costUnpriced: "कुछ कॉल की कीमत नहीं है, वे गिनी नहीं गईं", sessionCost: "इस सत्र में: ≈ ${0}, {1} जवाब (सूची कीमतों से अनुमान)",
-      restarting: "Lenspack फिर से शुरू हो रहा है, दोबारा जुड़ रहे हैं…", lost: "जवाब पूरा होने से पहले Lenspack से कनेक्शन टूट गया (शायद वह फिर से शुरू हो रहा है)।", retry: "फिर से कोशिश करें",
+      restarting: "{name} फिर से शुरू हो रहा है, दोबारा जुड़ रहे हैं…", lost: "जवाब पूरा होने से पहले {name} से कनेक्शन टूट गया (शायद वह फिर से शुरू हो रहा है)।", retry: "फिर से कोशिश करें",
+      checking: "कनेक्शन टूट गया। देख रहे हैं कि आपका बदलाव हुआ या नहीं…", recoveredChange: "आपका बदलाव हो गया: {0}। जवाब पूरा होने से पहले कनेक्शन टूट गया।", recoveredAnswer: "जवाब पूरा होने से पहले कनेक्शन टूट गया; यह वही जवाब है जो भेजा जा रहा था।", changedMeanwhile: "कनेक्शन टूटे रहने के दौरान डैशबोर्ड बदला: {0}। पेज अब यही दिखा रहा है। अगर यह आपका बदलाव नहीं था, तो फिर से पूछें।",
+      removedW: "“{0}” हटाया", addedW: "“{0}” जोड़ा", changedW: "“{0}” बदला", otherW: "डैशबोर्ड बदला",
+      secs: "{0} सेकंड", tooMany: "अभी बहुत ज़्यादा अनुरोध हैं। एक मिनट रुककर फिर से भेजें।", budgetUsed: "चैट का आज का बजट खत्म हो गया है। यह 00:00 UTC पर फिर से शुरू होगा।",
     },
     // Neutral Portuguese, read in Mozambique, Angola and Portugal as well as Brazil: noun forms where the
     // two split (Em escuta, not Ouvindo / A ouvir), words both use (gravado, conexão, padrão), formal imperatives.
     pt: {
-      title: "Perguntar ao Lenspack", sub: "Painel do Superset", close: "Fechar", placeholder: "Peça um gráfico, uma alteração ou um número…", send: "Enviar",
+      title: "Perguntar ao {name}", sub: "Painel do Superset", close: "Fechar", placeholder: "Peça um gráfico, uma alteração ou um número…", send: "Enviar",
       intro: "As alterações que pedir ficam gravadas neste painel do Superset. Os números vêm das métricas do próprio Superset.",
-      working: "Em curso…", reviewing: "Verificação do resultado…", noAnswer: "(sem resposta)", wrong: "Ocorreu um problema", unreachable: "Sem acesso ao Lenspack: {0}",
+      working: "Em curso…", reviewing: "Verificação do resultado…", noAnswer: "(sem resposta)", wrong: "Ocorreu um problema", unreachable: "Sem acesso ao {name}: {0}",
       saved: "Gravado no Superset.", savedRefreshing: "Gravado no Superset. Atualização do painel…", savedLater: "Gravado no Superset. O painel é atualizado quando a verificação terminar.",
       language: "Idioma", auto: "Auto", autoHelp: "Fale ou escreva em qualquer idioma; as respostas seguem esse idioma.", pickedHelp: "A voz é transcrita em {0} e as respostas são em {0}.", space: "Manter Espaço para falar", spaceHelp: "Mantenha a tecla Espaço pressionada {0} s, mesmo ao escrever; um toque curto escreve um espaço. Ou mantenha pressionado o botão do microfone.", holdFor: "Duração", holdDefault: "{0} s (padrão)", keepHolding: "Mantenha pressionado para falar…", newChat: "Nova conversa", newChatHelp: "Nova conversa: apagar esta conversa (o painel fica como está)", cleared: "Conversa apagada.", undo: "Desfazer", followSuperset: "Segue o idioma do Superset: {0}. Escolha outro aqui para mudar.", adminDefault: "Idioma padrão desta instalação: {0}. Escolha outro aqui para mudar.", unsureLang: "Não foi possível identificar o idioma: escolha um no menu de idiomas e tente de novo.", missedIn: "Não foi possível entender em {0}: tente de novo.",
       mic: "Falar (clique para iniciar e parar, ou mantenha pressionado)", micNeedsHttps: "O microfone precisa de uma página segura (https)", micUnsupported: "Este navegador não consegue gravar áudio",
       listening: "Em escuta… {0}", transcribing: "Transcrição em curso…", tooShort: "Nada foi gravado. Mantenha pressionado ou clique no microfone, fale e depois pare.", heard: "Verifique o texto e depois envie.", nothingHeard: "Nenhuma fala reconhecida. Tente de novo um pouco mais perto do microfone.",
       denied: "O acesso ao microfone está bloqueado. Permita-o para este site no navegador (o ícone à esquerda do endereço) e tente de novo.", noMic: "Nenhum microfone encontrado.", sttFailed: "A transcrição falhou: {0}", sttOff: "A transcrição de voz não está configurada neste servidor.",
-      restarting: "Lenspack em reinício, reconexão em curso…", lost: "A conexão com o Lenspack foi interrompida antes do fim da resposta (talvez esteja em reinício).", retry: "Tentar de novo",
-      busyWait: "Ocupado, cerca de {0} s (n.º {1} na fila)…", waitEdit: "À espera de outra alteração neste painel…", busyFull: "O Lenspack está muito ocupado neste momento. Tente de novo dentro de um minuto, ou escolha uma pergunta frequente abaixo: essas têm resposta imediata.",
-      savedAnswer: "Resposta guardada, dados de {0}", savedEdit: "Alteração guardada, refeita como antes", savedTitle: "Resposta tirada de uma resposta anterior à mesma pergunta, com os números lidos de novo. Nenhum modelo de IA foi usado.", askFresh: "Perguntar de novo", askFreshTitle: "Pedir ao assistente que refaça a resposta desde o início",
+      restarting: "{name} em reinício, reconexão em curso…", lost: "A conexão com o {name} foi interrompida antes do fim da resposta (talvez esteja em reinício).", retry: "Tentar de novo",
+      checking: "A conexão caiu. Verificação da sua alteração em curso…", recoveredChange: "A sua alteração foi feita: {0}. A conexão caiu antes do fim da resposta.", recoveredAnswer: "A conexão caiu antes do fim da resposta; esta é a resposta que estava a ser enviada.", changedMeanwhile: "O painel mudou enquanto a conexão estava em baixo: {0}. A página já o mostra. Se não foi a sua alteração, peça de novo.",
+      removedW: "“{0}” removido", addedW: "“{0}” adicionado", changedW: "“{0}” alterado", otherW: "painel alterado",
+      secs: "{0} s", tooMany: "Muitos pedidos neste momento. Aguarde um minuto e envie de novo.", budgetUsed: "O chat esgotou o orçamento de hoje. É reposto às 00:00 UTC.",
+      busyWait: "Ocupado, cerca de {0} s (n.º {1} na fila)…", waitEdit: "À espera de outra alteração neste painel…", busyFull: "O {name} está muito ocupado neste momento. Tente de novo dentro de um minuto, ou escolha uma pergunta frequente abaixo: essas têm resposta imediata.",
+      savedAnswer: "Resposta guardada · números lidos às {0}", savedEdit: "Alteração guardada, refeita como antes", savedTitle: "Resposta tirada de uma resposta anterior, com os números lidos de novo agora. Nenhum modelo de IA foi usado.", savedTitleAsIs: "A resposta dada há poucos minutos à mesma pergunta, mostrada tal como estava. Não correu nenhuma consulta nem nenhum modelo de IA.", savedTitleModel: "Resposta tirada de uma resposta anterior, com os números lidos de novo agora. Um pequeno modelo de IA associou a sua pergunta a ela ou redigiu a resposta.", savedEditTitle: "A mesma alteração feita antes num painel igual, refeita. Nenhum modelo de IA foi usado.", askFresh: "Perguntar de novo", askFreshTitle: "Pedir ao assistente que refaça a resposta desde o início",
       cost: "≈ US$ {0}", costTitle: "Custo estimado desta resposta, segundo os preços de tabela", costTokens: "{0}: {1} tokens de entrada, {2} de saída", costSpeech: "inclui transcrição de voz: US$ {0}", costUnpriced: "algumas chamadas não têm preço e não foram contadas", sessionCost: "Esta sessão: ≈ US$ {0} em {1} respostas (estimativa segundo os preços de tabela)",
     },
   };
@@ -252,10 +269,37 @@
   const MIC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
   const STOP_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>';
 
+  // The step lines under a question, one per tool the model calls, by language. Reads say what was done; edits name
+  // the change (they are marked done or failed beside it). _other is a tool not listed here (mine.js has its own).
   const TOOL = {
-    get_board: "read the dashboard", list_metrics: "read the metrics", query: "ran a query", explain: "checked a query", list_values: "listed values",
-    list_versions: "read the history", restore_version: "restored a version", add_widget: "add chart", update_widget: "change chart", move_widget: "move chart",
-    resize_widget: "resize chart", remove_widget: "remove chart", add_filter: "add filter", update_filter: "change filter", remove_filter: "remove filter", set_layout_mode: "layout", rename_board: "rename dashboard", propose_measure: "proposed a metric",
+    en: {
+      get_board: "Read the dashboard", list_metrics: "Read the metrics", query: "Ran a query", explain: "Checked a query", list_values: "Listed values", run_sql: "Ran SQL",
+      list_versions: "Read the history", restore_version: "Restored a version", propose_measure: "Proposed a metric", clarify: "Checked what the question means",
+      add_widget: "Add chart", update_widget: "Change chart", move_widget: "Move chart", resize_widget: "Resize chart", remove_widget: "Remove chart",
+      add_filter: "Add filter", update_filter: "Change filter", remove_filter: "Remove filter", set_layout_mode: "Layout", rename_board: "Rename dashboard",
+      add_tab: "Add tab", rename_tab: "Rename tab", remove_tab: "Remove tab", _other: "Other step",
+    },
+    fr: {
+      get_board: "Tableau de bord lu", list_metrics: "Métriques lues", query: "Requête exécutée", explain: "Requête vérifiée", list_values: "Valeurs listées", run_sql: "SQL exécuté",
+      list_versions: "Historique lu", restore_version: "Version restaurée", propose_measure: "Métrique proposée", clarify: "Sens de la question vérifié",
+      add_widget: "Ajouter un graphique", update_widget: "Modifier le graphique", move_widget: "Déplacer le graphique", resize_widget: "Redimensionner le graphique", remove_widget: "Retirer le graphique",
+      add_filter: "Ajouter un filtre", update_filter: "Modifier le filtre", remove_filter: "Retirer le filtre", set_layout_mode: "Mise en page", rename_board: "Renommer le tableau de bord",
+      add_tab: "Ajouter un onglet", rename_tab: "Renommer l'onglet", remove_tab: "Retirer l'onglet", _other: "Autre étape",
+    },
+    hi: {
+      get_board: "डैशबोर्ड पढ़ा", list_metrics: "मेट्रिक्स पढ़े", query: "क्वेरी चलाई", explain: "क्वेरी जाँची", list_values: "मानों की सूची देखी", run_sql: "SQL चलाया",
+      list_versions: "इतिहास देखा", restore_version: "पुराना संस्करण वापस लाया", propose_measure: "मेट्रिक सुझाया", clarify: "सवाल का मतलब जाँचा",
+      add_widget: "चार्ट जोड़ें", update_widget: "चार्ट बदलें", move_widget: "चार्ट खिसकाएँ", resize_widget: "चार्ट का आकार बदलें", remove_widget: "चार्ट हटाएँ",
+      add_filter: "फ़िल्टर जोड़ें", update_filter: "फ़िल्टर बदलें", remove_filter: "फ़िल्टर हटाएँ", set_layout_mode: "लेआउट", rename_board: "डैशबोर्ड का नाम बदलें",
+      add_tab: "टैब जोड़ें", rename_tab: "टैब का नाम बदलें", remove_tab: "टैब हटाएँ", _other: "अन्य चरण",
+    },
+    pt: {
+      get_board: "Painel lido", list_metrics: "Métricas lidas", query: "Consulta executada", explain: "Consulta verificada", list_values: "Valores listados", run_sql: "SQL executado",
+      list_versions: "Histórico lido", restore_version: "Versão restaurada", propose_measure: "Métrica proposta", clarify: "Sentido da pergunta verificado",
+      add_widget: "Adicionar gráfico", update_widget: "Alterar gráfico", move_widget: "Mover gráfico", resize_widget: "Redimensionar gráfico", remove_widget: "Remover gráfico",
+      add_filter: "Adicionar filtro", update_filter: "Alterar filtro", remove_filter: "Remover filtro", set_layout_mode: "Disposição", rename_board: "Mudar o nome do painel",
+      add_tab: "Adicionar separador", rename_tab: "Mudar o nome do separador", remove_tab: "Remover separador", _other: "Outro passo",
+    },
   };
 
   function el(tag, cls, text) {
@@ -458,8 +502,13 @@
     return frag;
   }
 
-  function describe(name, input) {
-    const what = TOOL[name] || name;
+  /** A step line in the panel's language: this file's words for the tool, else mine.js's, else a neutral "Other step". */
+  function describe(name, input, lang) {
+    const word = (tables) => {
+      if (!tables || !Object.prototype.hasOwnProperty.call(tables.en || {}, name)) return null;
+      return (tables[lang] || tables.en)[name] || tables.en[name];
+    };
+    const what = (name !== "_other" && (word(TOOL) || word(window.LenspackMine && window.LenspackMine.TOOLS))) || (TOOL[lang] || TOOL.en)._other;
     const w = input && input.widget;
     if (w && w.title) return `${what}: “${w.title}”`;
     if (input && input.id && /widget/.test(name)) return `${what}: ${input.id}`;
@@ -467,7 +516,7 @@
     return what;
   }
 
-  // ---- Usage telemetry (docs/telemetry.md), kept in one place so other parts of the panel can change freely. The
+  // ---- Usage telemetry (docs/features/telemetry.md), kept in one place so other parts of the panel can change freely. The
   // panel calls lpTelemetry(...) once per mount; it gives the thumbs under each answer, the device and network the
   // chat request carries, events posted to <api>/api/_telemetry, and the consent notice for kept recordings.
   // window.lenspackTelemetry.event(type, data) lets any part of the page report an event about the latest answer
@@ -702,13 +751,17 @@
     let feat = (opts.features && typeof opts.features === "object") ? opts.features : {};
     const page = pageLocale();
     let adminLang = (opts.language && opts.language.default) || "auto";
+    // The languages the deployment offers (/_superset/info language.offer); all four when it says nothing.
+    let offer = opts.language && Array.isArray(opts.language.offer) ? opts.language.offer : null;
+    const offers = (code) => code === "auto" || !offer || offer.includes(code);
     function effectiveLang() {
-      // With the language menu switched off, a pick saved earlier no longer applies.
-      const p = feat.languageMenu === false ? undefined : prefsNow.lang;
-      const fromSuperset = page !== "en" && STRINGS[page] ? page : null;
+      // With the language menu switched off, a pick saved earlier no longer applies; nor does one that is no longer offered.
+      const saved = feat.languageMenu === false ? undefined : prefsNow.lang;
+      const p = saved && offers(saved) ? saved : undefined;
+      const fromSuperset = page !== "en" && STRINGS[page] && offers(page) ? page : null;
       if (p && p !== "auto") {
         // langPage: Superset's language when the pick was made. Older prefs have none: the pick stands.
-        const changedSince = prefsNow.langPage !== undefined && prefsNow.langPage !== page && STRINGS[page];
+        const changedSince = prefsNow.langPage !== undefined && prefsNow.langPage !== page && STRINGS[page] && offers(page);
         return changedSince ? { code: page, source: "superset" } : { code: p, source: "picked" };
       }
       if (fromSuperset) return { code: fromSuperset, source: "superset" };
@@ -720,7 +773,10 @@
       const l = pickedLang();
       return l !== "auto" && STRINGS[l] ? l : STRINGS[page] ? page : "en";
     };
-    const t = (k, ...a) => fmt((STRINGS[uiLang()] || STRINGS.en)[k] ?? STRINGS.en[k] ?? k, ...a);
+    // What the assistant is called (/_superset/info brand), each language's words already worked out by the server.
+    let brand = (opts.brand && typeof opts.brand === "object") ? opts.brand : {};
+    const own = () => (brand.i18n && (brand.i18n[uiLang()] || brand.i18n.en)) || {};
+    const t = (k, ...a) => (k === "title" && own().buttonLabel) || fmt(String((STRINGS[uiLang()] || STRINGS.en)[k] ?? STRINGS.en[k] ?? k).replace(/\{name\}/g, () => own().name || "Lenspack"), ...a);
     // A dollar amount with the precision a chat turn needs: $0.0042, $0.031, $1.20 (a comma in French).
     const usdText = (usd) => {
       const v = Number(usd) || 0;
@@ -747,7 +803,8 @@
     root.innerHTML = "";
     const wrap = el("div", "lpc");
     const head = el("div", "lpc-head");
-    head.append(el("div", "lpc-mark", "L"));
+    const mark = el("div", "lpc-mark", "L");
+    head.append(mark);
     const ttl = el("div", "lpc-ttl");
     const ttlB = el("b", "", t("title"));
     const ttlS = el("span", "", opts.title || t("sub"));
@@ -791,6 +848,7 @@
       langBtn.title = followed ? t(eff.source === "superset" ? "followSuperset" : "adminDefault", named) : t("language");
       menu.replaceChildren(el("h6", "", t("language")));
       for (const [code, name] of LANGS) {
+        if (!offers(code)) continue;
         const l = el("label");
         const r = el("input");
         r.type = "radio";
@@ -828,7 +886,7 @@
           return o;
         };
         sel.append(opt("", t("holdDefault", secs(micState.holdMs))));
-        for (const ms of HOLD_CHOICES) sel.append(opt(String(ms), `${secs(ms)} s`));
+        for (const ms of HOLD_CHOICES) sel.append(opt(String(ms), t("secs", secs(ms))));
         sel.value = prefsNow.holdMs ? String(prefsNow.holdMs) : "";
         sel.onchange = () => {
           const { holdMs: _old, ...rest } = prefsNow;
@@ -851,11 +909,12 @@
     newBtn.type = "button";
     newBtn.innerHTML = NEW_SVG;
     head.append(newBtn);
+    let closeBtn = null;
     if (opts.onClose) {
-      const x = el("button", "lpc-x", "×");
-      x.title = t("close");
-      x.onclick = opts.onClose;
-      head.append(x);
+      closeBtn = el("button", "lpc-x", "×");
+      closeBtn.type = "button";
+      closeBtn.onclick = opts.onClose;
+      head.append(closeBtn);
     }
     const log = el("div", "lpc-log");
     const status = el("div", "lpc-status");
@@ -881,8 +940,16 @@
     // Declared before the first render: the suggested questions read it (disabled while offline).
     let offline = false;
     const retries = new Set();
-    wrap.append(head, downBar, log, status, foot);
+    // "Powered by Lenspack", when the assistant has another name and the deployment keeps the line (brand.poweredBy).
+    const by = el("a", "lpc-by");
+    by.href = "https://github.com/theflywheel/lenspack";
+    by.target = "_blank";
+    by.rel = "noopener noreferrer";
+    by.hidden = true;
+    wrap.append(head, downBar, log, status, foot, by);
     root.append(wrap);
+    // "My dashboards" and "Saved layouts" (mine.js), when it is loaded.
+    const mine = window.LenspackMine ? window.LenspackMine.attach({ head, before: newBtn, api, pack: opts.pack, board: opts.board, lang: () => uiLang(), send: (q) => send(q), note: (x, c) => note(x, c), log, scroll: () => scroll(), features: () => feat, openDashboard: opts.openDashboard, onChanged: opts.onChanged, name: () => own().name, supersetRoot: opts.supersetRoot || "" }) : null;
 
     const scroll = () => (log.scrollTop = log.scrollHeight);
     // A reply as formatted text, or as plain text when formatting is switched off.
@@ -918,7 +985,7 @@
       d.append(sum, el("div", "", lines.join(" · ")));
       return d;
     }
-    // ---- How this was worked out (docs/explain.md): one expander under an answer, from the turn's
+    // ---- How this was worked out (docs/features/explain.md): one expander under an answer, from the turn's
     // data-answer-card part (the answer card). Kept in this tab beside the conversation (by message id), so it is there
     // again after a reload, and never sent back to the server.
     const exKey = `lenspack-explain:${opts.board}`;
@@ -1021,9 +1088,11 @@
         // Usage telemetry: someone checked how this answer was worked out.
         if (open && turnId) tel.event("explain-opened", { turnId });
       };
-      if (ex.selections && ex.selections.length) {
+      // Filters on fields the assistant does not use come as a count only: their names and values never reach the card.
+      const unused = typeof ex.unusedSelections === "number" && ex.unusedSelections > 0 ? tx("unused", ex.unusedSelections) : "";
+      if ((ex.selections && ex.selections.length) || unused) {
         const f = el("p", "lpc-ex-tag lpc-ex-filters", `${tx("filters")}: `);
-        f.append(document.createTextNode(ex.selections.map((x) => `${x.label} = ${x.value} (${x.applied ? tx("applied") : tx("notApplied")})`).join("; ")));
+        f.append(document.createTextNode([...(ex.selections || []).map((x) => `${x.label} = ${x.value} (${x.applied ? tx("applied") : tx("notApplied")})`), ...(unused ? [unused] : [])].join("; ")));
         body.append(f);
       }
       (ex.calls || []).forEach((c, i) => {
@@ -1071,10 +1140,11 @@
       if (!ex || typeof ex !== "object") return [];
       return ex[uiLang()] || ex.en || Object.values(ex)[0] || [];
     }
-    // A reply served from a saved answer says so, with when its data was read, and offers to ask afresh.
+    // A reply served from a saved answer says so, with when its numbers were read (not how recent the source's data
+    // is), and offers to ask afresh. The tooltip says what ran: nothing (T1), the queries again, or a small model too.
     function savedLine(r, question) {
       const d = el("div", "lpc-saved");
-      d.title = t("savedTitle");
+      d.title = t(r.kind === "edit" ? "savedEditTitle" : r.model ? "savedTitleModel" : r.tier === "t1" ? "savedTitleAsIs" : "savedTitle");
       d.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
       const when = new Date(r.dataAsOf);
       const lang = uiLang() === "auto" ? undefined : uiLang();
@@ -1220,10 +1290,97 @@
       log.append(box);
       scroll();
     }
+    // ---- A reply cut off on its way (a phone changing networks, a proxy, a restart). The turn may still have changed
+    // the dashboard, so before anything is asked again the chat finds out what happened: the server keeps each turn's
+    // outcome under the key the question was sent with (GET turn?key=), and without one (Lenspack restarted, or the
+    // question never arrived) the board's version says whether anything changed. The same key is sent again on Retry,
+    // so the server answers from the first asking rather than making the change twice.
+    const newTurnKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    function changeWords(c) {
+      const out = [];
+      for (const x of (c && c.removed) || []) out.push(t("removedW", x));
+      for (const x of (c && c.added) || []) out.push(t("addedW", x));
+      for (const x of (c && c.changed) || []) out.push(t("changedW", x));
+      return out.length ? out.join(", ") : t("otherW");
+    }
+    // Widgets by title, between two saved versions (the board API's versions list).
+    function diffTitles(a, b) {
+      const was = (a && a.widgets) || {};
+      const now = (b && b.widgets) || {};
+      const title = (w) => (w && w.title) || "";
+      return {
+        removed: Object.keys(was).filter((k) => !now[k]).map((k) => title(was[k])),
+        added: Object.keys(now).filter((k) => !was[k]).map((k) => title(now[k])),
+        changed: Object.keys(now).filter((k) => was[k] && JSON.stringify(was[k]) !== JSON.stringify(now[k])).map((k) => title(now[k])),
+      };
+    }
+    /**
+     * What a cut-off turn did: { kind: "changed", changes, reply, version } when it changed the board; "answered" when it
+     * finished without a change (reply); "moved" when no record is left but the board moved past `before`; "nothing"
+     * when nothing happened and asking again is safe; "unknown" while Lenspack can't be reached.
+     */
+    async function recover(turnKey, before) {
+      const until = Date.now() + 90000;
+      let misses = 0;
+      for (;;) {
+        let r = null;
+        try {
+          const res = await fetch(`${base}/turn?key=${encodeURIComponent(turnKey)}`);
+          if (res.ok || res.status === 404) r = await res.json();
+        } catch (e) {}
+        if (!r) {
+          if (++misses > 3 || Date.now() > until) return { kind: "unknown" };
+          await pause(2000);
+          continue;
+        }
+        const turn = r.turn;
+        if (turn && turn.state === "running" && Date.now() < until) {
+          await pause(1500);
+          continue;
+        }
+        if (turn && turn.state === "done") {
+          if (typeof turn.to === "number" && turn.to > turn.from) return { kind: "changed", changes: turn.changes, reply: turn.reply, version: turn.to, key: turnKey };
+          if (turn.reply && !turn.failed) return { kind: "answered", reply: turn.reply, version: r.version, key: turnKey };
+          return { kind: "nothing" };
+        }
+        if (turn) return { kind: "unknown" };
+        if (typeof before !== "number" || typeof r.version !== "number" || r.version <= before) return { kind: "nothing" };
+        let changes = null;
+        try {
+          const vs = await (await fetch(`${base}/versions`)).json();
+          const at = (n) => (vs.find((v) => v.version === n) || {}).config;
+          changes = diffTitles(at(before), at(r.version));
+        } catch (e) {}
+        return { kind: "moved", changes, version: r.version };
+      }
+    }
+    /** Says what a cut-off turn did, keeps it in the conversation, and brings the page in step. True when it was shown. */
+    function showRecovered(o) {
+      if (o.kind !== "changed" && o.kind !== "answered" && o.kind !== "moved") return false;
+      const words = o.kind === "changed" ? t("recoveredChange", changeWords(o.changes)) : o.kind === "moved" ? t("changedMeanwhile", changeWords(o.changes)) : t("recoveredAnswer");
+      if (o.reply) bubble("assistant", o.reply);
+      // The next turn hears what happened, as if the reply had arrived, and (by its key) what the turn queried and changed.
+      history.push({ id: `a${Date.now()}`, role: "assistant", parts: [{ type: "text", text: o.reply ? `${o.reply}\n\n${words}` : words }], ...(o.key ? { metadata: { turnKey: o.key } } : {}) });
+      if (typeof o.version === "number") since = o.version;
+      persist();
+      note(words, "sync");
+      if (o.kind !== "answered") {
+        if (opts.reloadsPage)
+          try {
+            sessionStorage.setItem(key, JSON.stringify({ messages: history.slice(-30), since, notice: words }));
+          } catch (e) {}
+        if (opts.onChanged) opts.onChanged();
+      }
+      return true;
+    }
+
     // fresh: "Ask fresh" on a saved answer; the full assistant answers, whatever is saved. extra.quickReply: the reading picked.
+    // extra.turnKey: the key of the question this asks again (Retry), so a turn that already ran is not run twice.
     async function send(text, fresh, extra) {
       text = (text || "").trim();
       if (!text || busy || offline) return;
+      if (mine) mine.turn(text);
       busy = true;
       syncNew();
       go.disabled = true;
@@ -1235,12 +1392,14 @@
       persist();
       const userB = bubble("user", text);
       status.textContent = t("working");
+      const turnKey = (extra && extra.turnKey) || newTurnKey();
       let before = null;
       try {
         before = await version();
       } catch (e) {}
       let steps = null;
       const calls = {};
+      const toolNames = {};
       let bot = null;
       let answer = "";
       // Each run of text the model writes is its own segment: a new text part (id) or a
@@ -1278,17 +1437,21 @@
       try {
         const spoken = clips.slice();
         // speech: the transcript ids (clip ids) of the words this question was spoken through; client: device and network classes.
-        const res = await fetch(`${base}/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: history, language: pickedLang(), ...(typeof since === "number" ? { since } : {}), ...(spoken.length ? { speech: spoken, transcriptIds: spoken } : {}), ...selectionsNow(), ...(fresh ? { fresh: true } : {}), ...(extra && extra.quickReply && extra.quickReply.question ? { quickReply: extra.quickReply } : {}), client: tel.client() }) });
+        const res = await fetch(`${base}/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages: history, language: pickedLang(), uiLanguage: uiLang(), ...(typeof since === "number" ? { since } : {}), ...(spoken.length ? { speech: spoken, transcriptIds: spoken } : {}), ...selectionsNow(), ...(fresh ? { fresh: true } : {}), ...(extra && extra.quickReply && extra.quickReply.question ? { quickReply: extra.quickReply } : {}), turnKey, client: tel.client() }) });
         const turnId = (res.headers && res.headers.get && res.headers.get("x-lenspack-turn")) || null;
         tel.started(turnId);
         // Words heard by a server that gave no transcript id: their correction is reported from here instead.
         const heardNoId = unlinked.splice(0);
         if (!res.ok || !res.body) {
           let msg = `${res.status}`;
+          let code;
+          let said = false;
           try {
-            msg = (await res.json()).error || msg;
+            const j = await res.json();
+            if (j.error) (msg = j.error), (said = true);
+            code = j.code;
           } catch (e) {}
-          throw Object.assign(new Error(msg), { status: res.status });
+          throw Object.assign(new Error(msg), { status: res.status, code, said });
         }
         // The stream ends with a finish event and [DONE]; a stream that stops short was cut (Lenspack restarted).
         let finished = false;
@@ -1297,6 +1460,8 @@
         let reused = null;
         let full = null;
         let explained = null;
+        // Asked again under a key the server already answered: what that first asking did (no model call).
+        let recovered = null;
         const reader = res.body.getReader();
         const dec = new TextDecoder();
         let buf = "";
@@ -1338,12 +1503,13 @@
                   } else if (bot) bot.remove();
                   bot = null;
                   answer = "";
+                  toolNames[ev.toolCallId] = ev.toolName;
                   if (ev.toolName === "get_board" || ev.toolName === "list_metrics") break;
                   if (!steps) {
                     steps = el("div", "lpc-steps");
                     log.append(steps);
                   }
-                  const s = el("div", "lpc-step run", describe(ev.toolName, ev.input));
+                  const s = el("div", "lpc-step run", describe(ev.toolName, ev.input, uiLang()));
                   steps.append(s);
                   calls[ev.toolCallId] = s;
                   scroll();
@@ -1351,6 +1517,7 @@
                 }
                 case "tool-output-available": {
                   const s = calls[ev.toolCallId];
+                  if (mine) mine.onTool(toolNames[ev.toolCallId], ev.output);
                   if (!s) break;
                   const o = ev.output || {};
                   const bad = o.applied === false || o.ok === false || o.error;
@@ -1385,10 +1552,13 @@
                   else if (ev.data && ev.data.state === "full") full = ev.data;
                   break;
                 case "data-reuse":
-                  if (ev.data && ev.data.tier) reused = { tier: ev.data.tier, kind: ev.data.kind, dataAsOf: ev.data.dataAsOf };
+                  if (ev.data && ev.data.tier) reused = { tier: ev.data.tier, kind: ev.data.kind, dataAsOf: ev.data.dataAsOf, ...(ev.data.model ? { model: ev.data.model } : {}) };
                   break;
                 case "data-answer-card":
                   explained = ev.data;
+                  break;
+                case "data-recovered":
+                  recovered = ev.data;
                   break;
                 case "finish":
                   finished = true;
@@ -1412,7 +1582,9 @@
         // The reply is the text after the last tool call; when the model wrote nothing
         // after it, fall back to its last narration so the turn is not empty.
         const reply = answer.trim() ? answer : segments[segments.length - 1] || "";
-        const meta = { ...(usage ? { cost: usage } : {}), ...(reused ? { reuse: reused } : {}), ...(turnId ? { turnId } : {}) };
+        // turnKey: the server keeps what this turn queried and changed under it, and tells later turns (the history
+        // sent back holds only the reply's words, not the tool calls behind them).
+        const meta = { ...(usage ? { cost: usage } : {}), ...(reused ? { reuse: reused } : {}), ...(turnId ? { turnId } : {}), turnKey };
         const answered = { id: `a${Date.now()}`, role: "assistant", parts: [{ type: "text", text: reply || t("noAnswer") }], ...(Object.keys(meta).length ? { metadata: meta } : {}) };
         history.push(answered);
         if (turnId && heardNoId.length) tel.event("transcript", { turnId, transcript: heardNoId.join(" "), sent: text });
@@ -1436,6 +1608,20 @@
           scroll();
         }
         status.textContent = "";
+        if (recovered && typeof recovered.to === "number" && recovered.to > recovered.from) {
+          // The first asking changed the board: say so, and bring the page in step; nothing was made twice.
+          const words = t("recoveredChange", changeWords(recovered.changes));
+          answered.parts[0].text = `${reply ? `${reply}\n\n` : ""}${words}`;
+          since = recovered.to;
+          persist();
+          note(words, "sync");
+          if (opts.reloadsPage)
+            try {
+              sessionStorage.setItem(key, JSON.stringify({ messages: history.slice(-30), since, notice: words }));
+            } catch (e) {}
+          if (opts.onChanged) opts.onChanged();
+          return;
+        }
         if (saving) await saving;
         let after = null;
         try {
@@ -1466,6 +1652,29 @@
         status.textContent = "";
         // Lost: the request never reached Lenspack, or its answer was cut off (a restart, a proxy's 502–504).
         const lost = e.lost || e.name === "TypeError" || [502, 503, 504].includes(e.status);
+        if (lost) {
+          // Before anything is asked again: did the turn change the dashboard, or finish its answer?
+          status.textContent = t("checking");
+          if (opts.onUnreachable) opts.onUnreachable();
+          const outcome = await recover(turnKey, before);
+          status.textContent = "";
+          if (showRecovered(outcome)) {
+            scroll();
+            return;
+          }
+        }
+        // Over a per-person limit or a spend cap (429): said in the panel's language (limitWords). The question leaves
+        // the history and stays in the box, to send again later.
+        if (e.status === 429) {
+          const lastQ = history[history.length - 1];
+          if (lastQ && lastQ.role === "user") history.pop();
+          persist();
+          userB.remove();
+          if (!input.value) input.value = text;
+          log.append(el("div", "lpc-note bad", limitWords(e.said ? e.message : "", e.code)));
+          scroll();
+          return;
+        }
         // The question leaves the history; Retry asks it again (and the overlay checks whether Lenspack is back).
         const last = history[history.length - 1];
         if (last && last.role === "user") history.pop();
@@ -1474,18 +1683,34 @@
         const again = el("button", "lpc-undo", t("retry"));
         again.type = "button";
         again.disabled = offline;
-        again.onclick = () => {
+        again.onclick = async () => {
           if (busy || offline) return;
+          // Checked again first: the turn may have finished, and changed the board, since the connection dropped.
+          busy = true;
+          again.disabled = true;
+          status.textContent = t("checking");
+          const outcome = await recover(turnKey, before);
+          status.textContent = "";
+          busy = false;
+          again.disabled = offline;
+          if (outcome.kind !== "nothing" && outcome.kind !== "unknown") {
+            retries.delete(again);
+            n.remove();
+            history.push({ id: `u${Date.now()}`, role: "user", parts: [{ type: "text", text }] });
+            showRecovered(outcome);
+            scroll();
+            return;
+          }
           retries.delete(again);
           n.remove();
           userB.remove();
-          send(text);
+          // The same key: had the turn run after all, the server answers from it instead of running it again.
+          send(text, fresh, { ...(extra || {}), turnKey });
         };
         retries.add(again);
         n.append(again);
         log.append(n);
         scroll();
-        if (lost && opts.onUnreachable) opts.onUnreachable();
       } finally {
         tel.ended();
         busy = false;
@@ -1493,6 +1718,14 @@
         go.disabled = offline || !!noAccess;
         if (!offline) input.focus();
       }
+    }
+
+    // A refusal for a limit (429). A per-person limit's words come from the server in the panel's language (code "limit"),
+    // so they are shown as they are; the daily spend cap's are English, so another language gets the panel's own; a 429
+    // with no words (a proxy's) gets the panel's "too many requests".
+    function limitWords(said, code) {
+      if (said && (code === "limit" || uiLang() === "en")) return said;
+      return said ? t("budgetUsed") : t("tooMany");
     }
 
     // ---- New chat. The model starts over but still hears of edits made after this point (since =
@@ -1540,6 +1773,17 @@
     // Words that change with the language pick.
     function relabel() {
       ttlB.textContent = t("title");
+      by.textContent = own().poweredBy || "";
+      by.hidden = !brand.poweredBy || !own().poweredBy;
+      // The deployment's icon (an image's address, never markup), else the name's letter ("L" until the brand is heard).
+      const shownIcon = mark.querySelector("img");
+      if (brand.icon && (!shownIcon || shownIcon.getAttribute("src") !== brand.icon)) {
+        const img = el("img");
+        img.alt = "";
+        img.src = brand.icon;
+        mark.replaceChildren(img);
+      } else if (!brand.icon) mark.textContent = own().mark || (own().name ? "?" : "L");
+      mark.classList.toggle("lpc-icon", !!brand.icon);
       if (!opts.title) ttlS.textContent = t("sub");
       input.placeholder = t("placeholder");
       go.textContent = t("send");
@@ -1551,10 +1795,15 @@
       micTitle();
       downBar.textContent = t("restarting");
       for (const b of retries) b.textContent = t("retry");
+      if (closeBtn) {
+        closeBtn.title = t("close");
+        closeBtn.setAttribute("aria-label", t("close"));
+      }
       newBtn.title = t("newChatHelp");
       newBtn.setAttribute("aria-label", t("newChat"));
       log.querySelectorAll(".lpc-fb").forEach((f) => f.relabel && f.relabel());
       renderMenu();
+      if (mine) mine.relabel();
     }
 
     // ---- Voice: click the mic to start and again to stop, or hold it (or Space) while speaking.
@@ -1713,7 +1962,7 @@
           setStatus("");
           return note(j.error === "wrong_script" ? t("missedIn", (NAMES_IN[uiLang()] || NAMES_IN.en)[j.language] || j.language) : t("unsureLang"), "bad");
         }
-        if (!r.ok) throw new Error(r.status === 503 ? t("sttOff") : j.error || String(r.status));
+        if (!r.ok) throw new Error(r.status === 503 ? t("sttOff") : r.status === 429 ? limitWords(j.error, j.code) : j.error || String(r.status));
         const text = (j.text || "").trim();
         if (text && typeof j.clip === "string") clips.push(j.clip);
         else if (text) unlinked.push(text);
@@ -1850,10 +2099,12 @@
       relabel();
     });
 
-    // What the server offers: speech on or off, and the deployment's default language.
+    // What the server offers: speech on or off, and the default language (the board's pack's own, else the deployment's).
     function applyInfo(info) {
       if (info && info.features && typeof info.features === "object") feat = info.features;
+      if (info && info.brand && typeof info.brand === "object") brand = info.brand;
       if (info && info.language && info.language.default) adminLang = info.language.default;
+      if (info && info.language) offer = Array.isArray(info.language.offer) ? info.language.offer : null;
       micState.enabled = !!(info && info.speech && info.speech.enabled) && feat.voice !== false;
       lang.hidden = feat.languageMenu === false;
       newBtn.hidden = feat.newChat === false;
@@ -1867,12 +2118,13 @@
       relabel();
     }
     function loadInfo() {
-      fetch(`${api}/_superset/info`)
+      // ?board=: on a deployment with several packs, the default language is this board's pack's own, when it sets one.
+      fetch(`${api}/_superset/info?board=${encodeURIComponent(opts.board)}`)
         .then((r) => (r.ok ? r.json() : null))
         .then((info) => info && applyInfo(info))
         .catch(() => {});
     }
-    if (opts.speech || opts.language) applyInfo({ speech: opts.speech, language: opts.language, features: opts.features });
+    if (opts.speech || opts.language) applyInfo({ speech: opts.speech, language: opts.language, features: opts.features, brand: opts.brand });
     else {
       relabel();
       loadInfo();
@@ -1925,6 +2177,7 @@
       input.style.height = "auto";
       input.style.height = `${Math.min(140, input.scrollHeight)}px`;
     });
+    if (mine) mine.start();
     return { send, focus: () => input.focus(), setOffline };
   }
 

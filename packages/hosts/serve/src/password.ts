@@ -39,12 +39,76 @@ function parseHash(stored: string) {
   return { N, r, p, salt, hash };
 }
 
+/** Why a password from the deployment can't be used (too short, or a hash that doesn't parse), or null when it can. */
+export function passwordProblem(o: { password?: string; passwordHash?: string }, minLength = MIN_LENGTH, what = "a password"): string | null {
+  if (o.password !== undefined) return o.password.length < minLength ? `${what} must be at least ${minLength} characters` : null;
+  try {
+    parseHash(o.passwordHash ?? "");
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
 function verifyHash(password: string, stored: ReturnType<typeof parseHash>): Promise<boolean> {
   return new Promise((resolve) =>
     scrypt(password, stored.salt, stored.hash.length, { N: stored.N, r: stored.r, p: stored.p, maxmem: 128 * stored.N * stored.r * 2 + 1024 * 1024 }, (err, key) =>
       resolve(!err && key.length === stored.hash.length && timingSafeEqual(key, stored.hash)),
     ),
   );
+}
+
+/** One named secret from the deployment (an admin password, an admin API key): its name, the secret or its hash, and where it was set. */
+export type NamedSecret = { name: string; password?: string; passwordHash?: string; from: string };
+
+/**
+ * Named secrets from the environment, checked: `<list>` holds name:secret pairs separated by commas or new lines (a
+ * secret there can't hold a comma), `<file>` names a file with one name:secret per line, any characters (a Kubernetes
+ * Secret mounted as a file); blank lines and lines starting with # are skipped. A secret that starts with "scrypt$" is a
+ * hash (`lenspack hash-password`), else it must be `minLength` characters or more. Throws on a line that isn't
+ * name:secret, a bad or repeated name, or a secret that can't be used, naming where it is (never the secret), so a
+ * mistake stops the server at start. `seen` are entries already taken (a name can't be given twice across them).
+ */
+export function namedSecretsFrom(
+  env: NodeJS.ProcessEnv,
+  o: NamedSecretKind & { list: string; file: string; read?: (path: string) => string },
+): NamedSecret[] {
+  const read = o.read ?? ((f: string) => readFileSync(f, "utf8"));
+  const out: NamedSecret[] = [];
+  const pairs = (text: string, from: string, split: RegExp) => {
+    text.split(split).forEach((raw, i) => {
+      const line = raw.replace(/\r$/, "");
+      if (!line.trim() || line.trim().startsWith("#")) return;
+      const at = line.indexOf(":");
+      if (at < 1) throw new Error(`${from}, entry ${i + 1}: write name:secret, like ops:a-long-secret`);
+      out.push(namedSecret(out, line.slice(0, at).trim(), line.slice(at + 1), from, o));
+    });
+  };
+  if (env[o.list]?.trim()) pairs(env[o.list]!, o.list, /[,\n]/);
+  const file = env[o.file]?.trim();
+  if (file) {
+    let text: string;
+    try {
+      text = read(file);
+    } catch (e) {
+      throw new Error(`${o.file}: can't read ${file}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    pairs(text, o.file, /\n/);
+  }
+  return out;
+}
+
+/** What kind of named secret, in words: "an admin password" (`a`), "password" (`noun`); its shortest length and name rule. */
+export type NamedSecretKind = { a: string; noun: string; minLength?: number; nameOk: (name: string) => boolean };
+
+/** One entry, checked against those already taken: a good name, given once, and a secret that can be used. */
+export function namedSecret(taken: readonly NamedSecret[], name: string, secret: string, from: string, o: NamedSecretKind, twice = ""): NamedSecret {
+  if (!o.nameOk(name)) throw new Error(`${from}: "${name}" is not a name for ${o.a}: letters, digits, dot, dash or underscore, up to 40`);
+  if (taken.some((p) => p.name === name)) throw new Error(`${from}: the name "${name}" is given twice${twice}`);
+  const entry: NamedSecret = secret.startsWith("scrypt$") ? { name, passwordHash: secret, from } : { name, password: secret, from };
+  const problem = passwordProblem(entry, o.minLength, `${/^[aeiou]/i.test(o.noun) ? "an" : "a"} ${o.noun}`);
+  if (problem) throw new Error(`${from}: the ${o.noun} named "${name}": ${problem}`);
+  return entry;
 }
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
@@ -149,84 +213,89 @@ export function addressKey(addr: string | undefined): string {
   return `${full.slice(0, 4).map((x) => x.toLowerCase().replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
-export function passwordAdapter(o: PasswordOptions): AuthAdapter & { kind: "password" } {
-  const now = o.now ?? Date.now;
-  const log = o.log ?? (() => {});
-  const origin = o.baseUrl ? new URL(o.baseUrl).origin : undefined;
+/**
+ * The folder a sign-in keeps its state in: made private (0700, with a .gitignore) on first use, and refused when
+ * another user could have planted or may change it. Checked once.
+ */
+export function stateFolder(dir: string) {
   let checked = false;
-  const ensureDir = () => {
-    if (!checked) {
-      try {
-        if (!existsSync(o.dir)) {
-          mkdirSync(o.dir, { recursive: true, mode: 0o700 });
-          // So the folder is never committed by accident with the config next to it.
-          writeFileSync(join(o.dir, ".gitignore"), "*\n", { mode: 0o600 });
-        }
-      } catch (e) {
-        throw new Error(`cannot write the sign-in state to ${o.dir} (${(e as Error).message}); set LENSPACK_STATE_DIR or auth.dir to a writable folder, or LENSPACK_ADMIN_PASSWORD`);
+  const ensure = () => {
+    if (checked) return;
+    try {
+      if (!existsSync(dir)) {
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        // So the folder is never committed by accident with the config next to it.
+        writeFileSync(join(dir, ".gitignore"), "*\n", { mode: 0o600 });
       }
-      checkOwn(o.dir, "dir");
-      checked = true;
+    } catch (e) {
+      throw new Error(`cannot write the sign-in state to ${dir} (${(e as Error).message}); set LENSPACK_STATE_DIR or auth.dir to a writable folder, or LENSPACK_ADMIN_PASSWORD`);
     }
+    checkOwn(dir, "dir");
+    checked = true;
   };
-  const read = (path: string) => readOwn(path, lstatSync(o.dir).uid);
+  return { ensure, read: (path: string) => readOwn(path, lstatSync(dir).uid) };
+}
 
-  // How the password is checked: against the plain one given, or a hash.
-  let check: (attempt: string) => Promise<boolean>;
-  let material: Buffer;
+/**
+ * How a password is checked: against the plain one given (12+ characters, compared in equal time), or a scrypt hash
+ * (given, or made at first start with the password written once to a file only this user may read). `material` is
+ * what a session's fingerprint is made from, so a new password ends every session made with the old one.
+ */
+export function passwordChecker(o: Pick<PasswordOptions, "password" | "passwordHash" | "dir" | "log">, folder = stateFolder(o.dir)): { check: (attempt: string) => Promise<boolean>; material: Buffer } {
+  const log = o.log ?? (() => {});
   if (o.password !== undefined) {
     if (o.password.length < MIN_LENGTH) throw new Error(`the admin password must be at least ${MIN_LENGTH} characters`);
     const want = digest(o.password);
-    check = async (attempt) => timingSafeEqual(digest(attempt), want);
-    material = Buffer.concat([Buffer.from("password:"), want]);
-  } else {
-    let stored = o.passwordHash;
-    if (stored === undefined) {
-      const hashFile = join(o.dir, "admin-password.hash");
-      if (!present(hashFile)) {
-        ensureDir();
-        const made = randomBytes(18).toString("base64url");
-        const plainFile = join(o.dir, "admin-password.txt");
-        // Only the start whose hash lands writes the password file, over any old one,
-        // so the file always holds the password of the hash in place.
-        const plainTmp = `${plainFile}.${randomBytes(6).toString("hex")}.tmp`;
-        writePrivate(plainTmp, `${made}\n`);
-        if (claim(hashFile, `${hashPassword(made)}\n`)) {
-          renameSync(plainTmp, plainFile);
-          log(`made a password for ${ADMIN}; it is in ${plainFile}, readable by this user only. Read it, then delete the file. Set LENSPACK_ADMIN_PASSWORD to choose one.`);
-        } else rmSync(plainTmp, { force: true });
-      }
-      ensureDir();
-      stored = read(hashFile);
-    }
-    const parsed = parseHash(stored);
-    check = (attempt) => verifyHash(attempt, parsed);
-    material = Buffer.concat([Buffer.from("hash:"), parsed.hash]);
+    return { check: async (attempt) => timingSafeEqual(digest(attempt), want), material: Buffer.concat([Buffer.from("password:"), want]) };
   }
+  let stored = o.passwordHash;
+  if (stored === undefined) {
+    const hashFile = join(o.dir, "admin-password.hash");
+    if (!present(hashFile)) {
+      folder.ensure();
+      const made = randomBytes(18).toString("base64url");
+      const plainFile = join(o.dir, "admin-password.txt");
+      // Only the start whose hash lands writes the password file, over any old one,
+      // so the file always holds the password of the hash in place.
+      const plainTmp = `${plainFile}.${randomBytes(6).toString("hex")}.tmp`;
+      writePrivate(plainTmp, `${made}\n`);
+      if (claim(hashFile, `${hashPassword(made)}\n`)) {
+        renameSync(plainTmp, plainFile);
+        log(`made a password for ${ADMIN}; it is in ${plainFile}, readable by this user only. Read it, then delete the file. Set LENSPACK_ADMIN_PASSWORD to choose one.`);
+      } else rmSync(plainTmp, { force: true });
+    }
+    folder.ensure();
+    stored = folder.read(hashFile);
+  }
+  const parsed = parseHash(stored);
+  return { check: (attempt) => verifyHash(attempt, parsed), material: Buffer.concat([Buffer.from("hash:"), parsed.hash]) };
+}
 
-  let secret = o.sessionSecret;
+/** The key that signs a sign-in's cookies: the one given, else one kept in the folder (made on first start). */
+export function sessionKey(dir: string, given: string | undefined, file = "session.key", folder = stateFolder(dir)): string {
+  let secret = given;
   if (secret === undefined) {
-    const keyFile = join(o.dir, "session.key");
-    ensureDir();
+    const keyFile = join(dir, file);
+    folder.ensure();
     if (!present(keyFile)) claim(keyFile, randomBytes(32).toString("hex"));
-    secret = read(keyFile).trim();
+    secret = folder.read(keyFile).trim();
   }
   if (secret.length < 32) throw new Error("the session secret must be at least 32 characters");
-  const { seal, unseal } = sealer(secret, now);
-  const ttl = Math.round(o.sessionHours * 3600);
-  // The password's fingerprint goes into each session, so a new password ends every session made
-  // with the old one. Keyed by the session secret: a leaked cookie gives no hash to guess against.
-  const fingerprint = createHmac("sha256", secret).update(material).digest().subarray(0, 12).toString("base64url");
+  return secret;
+}
 
-  // Brute force. Each try counts as a failure before the password is checked
-  // (a burst sent at once cannot slip past). After five failures, a caller
-  // waits longer for each (1 s, doubling, at most 15 minutes); failures are
-  // forgotten after an hour without one. A caller is its address (an IPv6
-  // /64), or, once it has signed in from this browser, the device cookie set
-  // then: success clears a device's failures, never an address's, which
-  // attackers may share. Callers without a device cookie also share a budget
-  // of 100 failures in 10 minutes, and only a few of their passwords are
-  // checked at once; a known browser is held up by neither.
+/**
+ * Brute force. Each try counts as a failure before the password is checked
+ * (a burst sent at once cannot slip past). After five failures, a caller
+ * waits longer for each (1 s, doubling, at most 15 minutes); failures are
+ * forgotten after an hour without one. A caller is its address (an IPv6
+ * /64), or, once it has signed in from this browser, the device cookie set
+ * then: success clears a device's failures, never an address's, which
+ * attackers may share. Callers without a device cookie also share a budget
+ * of 100 failures in 10 minutes, and only a few of their passwords are
+ * checked at once; a known browser is held up by neither.
+ */
+export function attemptLimiter(now: () => number = Date.now) {
   const tries = new Map<string, { fails: number; until: number; last: number }>();
   const MAX_CHECKING = 4;
   const BUDGET = { fails: 100, windowMs: 10 * 60_000 };
@@ -261,6 +330,49 @@ export function passwordAdapter(o: PasswordOptions): AuthAdapter & { kind: "pass
       if (mine) mine.fails--;
     }
   };
+  return {
+    /**
+     * One try: null while the caller must wait (the password is then not even checked: a right guess teaches nothing),
+     * with how long; else whether `check` said yes. A known device is not held up by others' checks in flight.
+     */
+    async attempt(key: string, known: boolean, check: () => Promise<boolean>): Promise<{ ok: boolean } | { waitS: number }> {
+      return this.attemptAll([{ key, known }], check);
+    },
+    /**
+     * One try that counts against several callers at once (an address or device, and a name): it waits while any of
+     * them must, and a failure counts for each. The first key is the browser's (address or device), whose `known`
+     * decides the shared budget and the checks-in-flight limit.
+     */
+    async attemptAll(keys: { key: string; known: boolean }[], check: () => Promise<boolean>): Promise<{ ok: boolean } | { waitS: number }> {
+      const wait = Math.max(...keys.map((k) => waitFor(k.key, k.known)));
+      const known = keys[0]!.known;
+      if (wait > 0 || (!known && checking >= MAX_CHECKING)) return { waitS: Math.max(1, Math.ceil(wait / 1000)) };
+      for (const k of keys) failed(k.key, k.known);
+      checking++;
+      let ok: boolean;
+      try {
+        ok = await check();
+      } finally {
+        checking--;
+      }
+      if (ok) for (const k of keys) succeeded(k.key, k.known);
+      return { ok };
+    },
+  };
+}
+
+export function passwordAdapter(o: PasswordOptions): AuthAdapter & { kind: "password" } {
+  const now = o.now ?? Date.now;
+  const origin = o.baseUrl ? new URL(o.baseUrl).origin : undefined;
+  const folder = stateFolder(o.dir);
+  const { check, material } = passwordChecker(o, folder);
+  const secret = sessionKey(o.dir, o.sessionSecret, "session.key", folder);
+  const { seal, unseal } = sealer(secret, now);
+  const ttl = Math.round(o.sessionHours * 3600);
+  // The password's fingerprint goes into each session, so a new password ends every session made with the old one.
+  // Keyed by the session secret: a leaked cookie gives no hash to guess against.
+  const fingerprint = createHmac("sha256", secret).update(material).digest().subarray(0, 12).toString("base64url");
+  const limiter = attemptLimiter(now);
 
   const secureFor = (req: IncomingMessage) => origin?.startsWith("https:") || !!(req.socket as { encrypted?: boolean }).encrypted || req.headers["x-forwarded-proto"] === "https";
   const sessionCookie = (req: IncomingMessage, value: string, maxAgeS: number) => cookie(SESSION, value, { path: "/", maxAgeS, secure: secureFor(req) });
@@ -306,27 +418,15 @@ export function passwordAdapter(o: PasswordOptions): AuthAdapter & { kind: "pass
         const device = unseal<{ d?: string }>("device", cookies(req)[DEVICE])?.d;
         const known = !!device;
         const key = known ? `device:${device}` : `addr:${addressKey(req.socket.remoteAddress)}`;
-        const wait = waitFor(key, known);
-        // While waiting, the password is not even checked: a right guess then teaches nothing.
-        // A known device is not held up by others' checks in flight.
-        if (wait > 0 || (!known && checking >= MAX_CHECKING)) {
-          const s = Math.max(1, Math.ceil(wait / 1000));
-          form(res, 429, ret, `Too many tries. Wait ${s} s.`, { "retry-after": String(s) });
+        const tried = await limiter.attempt(key, known, async () => (body.get("user") ?? ADMIN) === ADMIN && (await check(body.get("password") ?? "")));
+        if ("waitS" in tried) {
+          form(res, 429, ret, `Too many tries. Wait ${tried.waitS} s.`, { "retry-after": String(tried.waitS) });
           return true;
         }
-        failed(key, known);
-        checking++;
-        let ok: boolean;
-        try {
-          ok = (body.get("user") ?? ADMIN) === ADMIN && (await check(body.get("password") ?? ""));
-        } finally {
-          checking--;
-        }
-        if (!ok) {
+        if (!tried.ok) {
           form(res, 401, ret, "Wrong password.");
           return true;
         }
-        succeeded(key, known);
         res.writeHead(303, {
           location: ret,
           "cache-control": "no-store",

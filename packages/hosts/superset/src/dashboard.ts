@@ -1,11 +1,12 @@
-import { type BoardConfig, type LayoutItem, type Widget, boardConfigSchema } from "@lenspack/core";
+import { type BoardConfig, type LayoutItem, type TabDef, type Widget, boardConfigSchema } from "@lenspack/core";
 import type { Pack } from "@lenspack/pack";
 
 import type { Binding } from "./catalogue";
 import type { SupersetClient } from "./client";
 import { type PlacedChart, filtersFromNative, nativeFiltersAfter } from "./filters";
-import { type Component, type Position, COLUMNS, componentAt, defaultContainer, freshId, insertInRow, insertRow, isComponent, layoutProblems, locate, nestedLayout, openTab, parentMap, reachable, removeComponent, rowWidth, wrapRow } from "./layout";
-import { chartToWidget, queryContextOf, widgetToChart } from "./query";
+import { plainNote } from "./note";
+import { type Component, type Position, COLUMNS, componentAt, defaultContainer, freshId, hasTabs, insertInRow, insertRow, isComponent, layoutProblems, locate, nestedLayout, openTab, parentMap, reachable, removeComponent, rowWidth, tabDefs, wrapRow, writeTabs } from "./layout";
+import { type LockKind, chartToWidget, queryContextOf, widgetToChart } from "./query";
 
 // A Superset dashboard is the board. Reading one: its charts become widgets
 // (or locked text widgets, for charts lenspack cannot say exactly), its
@@ -26,6 +27,11 @@ export type DashboardState = {
   created: number[];
   /** Widgets standing in for charts lenspack cannot edit. */
   locked: string[];
+  /**
+   * Why each locked widget is locked, as last read: its dataset is not in the pack, or Lenspack can't rebuild it
+   * exactly; with the reason in words. A widget missing here (state saved before this was kept) reads as "inexact".
+   */
+  lockReasons?: Record<string, { kind: LockKind; reason: string }>;
   /** Widget id → markdown component id. */
   markdown: Record<string, string>;
   /**
@@ -33,7 +39,10 @@ export type DashboardState = {
    * their ids from one read to the next, and a resize or a removal touches the one placement.
    */
   placements?: Record<string, string>;
-  /** Widgets Lenspack removed, by id: what they showed and where, so restoring a version puts the same chart back in the same place. */
+  /**
+   * Widgets removed, by id (by Lenspack, or in Superset itself): what they showed and where, so restoring a version
+   * puts the same chart back (in the same place, when Lenspack removed it).
+   */
   removed?: Record<string, Removed>;
   changedOn?: string;
 };
@@ -44,7 +53,7 @@ export type Removed = {
   /** The chart was Lenspack's own and was deleted with its widget: a restore makes it again. */
   deleted?: boolean;
   locked?: boolean;
-  /** The widget as it was, to tell whether a restore brings back the same one. */
+  /** The widget as it was, to tell whether a restore brings back the same one ("" when Superset removed it: not known here). */
   widget: string;
   component?: string;
   meta?: Record<string, any>;
@@ -60,7 +69,7 @@ export type PlacementHint = { place: string; tabs?: string[] };
 
 /** Said when a move can't be written: the layout has tabs or columns, which the board's grid does not model yet. */
 export const MOVE_REFUSAL =
-  "This dashboard has tabs (or columns), and Lenspack can't move charts on it yet. Move the chart in Superset: Edit dashboard, then drag it. Adding, resizing, changing and removing charts work here.";
+  "This dashboard has tabs (or columns), and the assistant can't move charts on it yet. Move the chart in Superset: Edit dashboard, then drag it. Adding, resizing, changing and removing charts work here.";
 
 /** Removed widgets remembered per dashboard. */
 const REMEMBERED = 50;
@@ -116,7 +125,7 @@ export function dashboardToBoard(read: Awaited<ReturnType<typeof readDashboard>>
   const byChart = new Map(Object.entries(prior?.charts ?? {}).map(([w, c]) => [c, w]));
   const byMarkdown = new Map(Object.entries(prior?.markdown ?? {}).map(([w, m]) => [m, w]));
   const byComponent = new Map(Object.entries(prior?.placements ?? {}).map(([w, c]) => [c, w]));
-  const state: DashboardState = { dashboardId: dash.id, charts: {}, created: (prior?.created ?? []).filter((c) => charts.some((x) => x.id === c)), locked: [], markdown: {}, placements: {}, removed: prior?.removed ?? {}, changedOn: dash.changed_on };
+  const state: DashboardState = { dashboardId: dash.id, charts: {}, created: (prior?.created ?? []).filter((c) => charts.some((x) => x.id === c)), locked: [], lockReasons: {}, markdown: {}, placements: {}, removed: prior?.removed ?? {}, changedOn: dash.changed_on };
   const widgets: Record<string, Widget> = {};
   const layout: LayoutItem[] = [];
   const notes: string[] = [];
@@ -128,6 +137,13 @@ export function dashboardToBoard(read: Awaited<ReturnType<typeof readDashboard>>
     return k;
   };
   const chartById = new Map(charts.map((c) => [c.id, c]));
+  // On a layout with tabs: each tab, and the tab each chart or note sits directly on.
+  const tabbed = hasTabs(position) ? tabDefs(position) : null;
+  const tabAt = (componentId: string) => tabbed?.of.get(componentId);
+  const at = (id: string, componentId: string, x: number, y: number, w: number, h: number): LayoutItem => {
+    const tab = tabAt(componentId);
+    return { i: id, x, y, w, h, ...(tab ? { tab } : {}) };
+  };
   const place = (c: Component, x: number, y: number): number => {
     const w = Math.max(1, Math.min(12, c.meta?.width ?? 4));
     const h = toLensH(c.meta?.height ?? 50);
@@ -135,7 +151,7 @@ export function dashboardToBoard(read: Awaited<ReturnType<typeof readDashboard>>
       const id = unique(byMarkdown.get(c.id) ?? widgetIdFor(`md-${c.id.replace(/^MARKDOWN-/, "")}`));
       widgets[id] = { kind: "text", title: "Note", body: String(c.meta?.code ?? "").slice(0, 2000) };
       state.markdown[id] = c.id;
-      layout.push({ i: id, x, y, w, h });
+      layout.push(at(id, c.id, x, y, w, h));
       return h;
     }
     const chart = chartById.get(c.meta?.chartId);
@@ -144,14 +160,17 @@ export function dashboardToBoard(read: Awaited<ReturnType<typeof readDashboard>>
     const got = chartToWidget({ slice_name: chart.slice_name, viz_type: chart.form_data?.viz_type, params: chart.form_data ?? {}, datasource_id: Number(String(chart.form_data?.datasource ?? "").split("__")[0]) }, pack, binding);
     if (got.widget) widgets[id] = got.widget;
     else {
-      // Kept as Superset has it: visible to the model by title, never rewritten.
-      widgets[id] = { kind: "text", title: chart.slice_name.slice(0, 120) || `Chart ${chart.id}`, body: `Superset chart “${chart.slice_name}” (${chart.form_data?.viz_type}), kept as it is in Superset because ${got.reason}. It can be moved, resized or removed here; edit its contents in Superset.` };
+      // Kept as Superset has it: visible to the model by title and by why, in plain words first (the board summary
+      // shows the start of a note), never rewritten.
+      const kind = got.lock ?? "inexact";
+      widgets[id] = { kind: "text", title: chart.slice_name.slice(0, 120) || `Chart ${chart.id}`, body: lockedBody(kind, got.reason, chart.slice_name, chart.form_data?.viz_type) };
       state.locked.push(id);
+      state.lockReasons![id] = { kind, reason: got.reason };
       notes.push(`${chart.slice_name}: ${got.reason}`);
     }
     state.charts[id] = chart.id;
     if (position[c.id] === c) state.placements![id] = c.id;
-    layout.push({ i: id, x, y, w, h });
+    layout.push(at(id, c.id, x, y, w, h));
     return h;
   };
   let y = 0;
@@ -181,10 +200,40 @@ export function dashboardToBoard(read: Awaited<ReturnType<typeof readDashboard>>
     place({ id: `CHART-${chart.id}`, type: "CHART", children: [], meta: { chartId: chart.id, width: 4, height: 50 } }, x, y);
     x += 4;
   }
+  // Charts removed in Superset itself since the last read: remembered like Lenspack's own removals, so restoring a
+  // version that had one puts the same chart back (or leaves it out if it is gone), never a note standing in for it.
+  const nowCharts = new Set(Object.values(state.charts));
+  for (const [w, chartId] of Object.entries(prior?.charts ?? {})) {
+    if (state.charts[w] !== undefined || nowCharts.has(chartId) || state.removed![w]) continue;
+    state.removed![w] = { chartId, ...(prior?.locked.includes(w) ? { locked: true } : {}), widget: "", at: Date.now() };
+  }
   const widgetOf = new Map(Object.entries(state.charts).map(([w, c]) => [c, w]));
   const filters = filtersFromNative(metadata(dash.json_metadata), binding, placedCharts(position, charts.map((c) => c.id)), widgetOf);
-  const config = boardConfigSchema.parse({ version: 2, pack: pack.pack, packVersion: pack.version, title: dash.dashboard_title.slice(0, 160) || `Dashboard ${dash.id}`, grid: { cols: 12, rowHeight: 40, fill: true }, layout, widgets, filters });
+  // Not packed: Superset draws each chart at its own width and never widens the last one in a row to the edge, so
+  // neither does the board, and a chart added at half width stays half width.
+  const config = boardConfigSchema.parse({ version: 2, pack: pack.pack, packVersion: pack.version, title: dash.dashboard_title.slice(0, 160) || `Dashboard ${dash.id}`, grid: { cols: 12, rowHeight: 40, fill: false }, layout, widgets, filters, ...(tabbed?.tabs.length ? { tabs: tabbed.tabs } : {}) });
   return { config, state, notes };
+}
+
+/**
+ * A locked widget's note, the reason first: a chart whose data isn't connected to the assistant at all reads
+ * differently from one the assistant reads but can't rebuild exactly, so a reply can name the real reason.
+ */
+function lockedBody(kind: LockKind, reason: string, name: string, viz: unknown) {
+  const which = `(Superset chart “${name}”, ${String(viz)}.)`;
+  return kind === "dataset"
+    ? `Its data isn't connected to the assistant: this chart's dataset is not one the assistant reads, so the assistant can't answer from it or change it. It can be moved, resized or removed here; edit it in Superset. ${which}`
+    : `The assistant reads this chart's data but can't rebuild the chart exactly, because ${reason}, so it is kept as it is in Superset. It can be moved, resized or removed here; edit its contents in Superset. ${which}`;
+}
+
+/**
+ * Whether none of the board's data comes from the pack: it has charts, and every one is kept as Superset's because
+ * its dataset is not in the pack (a dashboard built on other data). A board with no charts (a new one, or notes
+ * only) is not: there is nothing on it to be about other data.
+ */
+export function unconnectedBoard(state: Pick<DashboardState, "charts" | "locked" | "lockReasons">): boolean {
+  const charts = Object.keys(state.charts);
+  return charts.length > 0 && charts.every((w) => state.locked.includes(w) && state.lockReasons?.[w]?.kind === "dataset");
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -234,12 +283,23 @@ export type PushOptions = {
   /** Told the layout once Superset has taken it. */
   written?: (position: Position) => void;
   log?: (s: string) => void;
+  /** Owners for the charts it makes (a person's own dashboard: that person); absent, Lenspack's account. */
+  owners?: number[];
+  /**
+   * Tabs nobody changes through Lenspack (policy's protectedTabIds, for everyone): checked last, against Superset's
+   * layout as it is now, before anything is written. A change that would touch one, its charts, or its place is refused.
+   */
+  protectedTabs?: (before: BoardConfig) => readonly string[] | Promise<readonly string[]>;
 };
+
+/** Said when the last check before saving finds a protected tab would change. */
+export const PROTECTED_REFUSAL = "This change would alter a protected tab, so nothing was saved.";
 
 /** Sends what changed between two board configs to the dashboard. Returns the updated state. */
 export async function pushBoard(client: SupersetClient, before: BoardConfig, after: BoardConfig, pack: Pack, binding: Binding, given: DashboardState, logOrOptions: ((s: string) => void) | PushOptions = {}): Promise<DashboardState> {
   const o: PushOptions = typeof logOrOptions === "function" ? { log: logOrOptions } : logOrOptions;
   const log = o.log ?? (() => {});
+  const owners = o.owners;
   const state: DashboardState = structuredClone(given);
   state.placements ??= {};
   state.removed ??= {};
@@ -248,10 +308,25 @@ export async function pushBoard(client: SupersetClient, before: BoardConfig, aft
   const { dash, position: old } = await readDashboard(client, dashId);
   const nested = nestedLayout(old);
   if (nested && o.moves !== "keep" && onlyMoved(before, after)) throw new Error(MOVE_REFUSAL);
+  // The last line: no chart on a protected tab is rewritten or deleted, whichever widget stands for it.
+  const guarded = (await o.protectedTabs?.(before)) ?? [];
+  const guardedCharts = guarded.length ? chartsOnTabs(old, guarded) : new Set<number>();
+  if (guardedCharts.size)
+    for (const id of new Set([...Object.keys(before.widgets), ...Object.keys(after.widgets)])) {
+      const chartId = given.charts[id];
+      if (chartId === undefined || !guardedCharts.has(chartId)) continue;
+      const was = before.widgets[id];
+      const now = after.widgets[id];
+      const sharedElsewhere = !now && Object.entries(given.charts).some(([w, c]) => c === chartId && w !== id && after.widgets[w]);
+      if (!now && given.created.includes(chartId) && !sharedElsewhere) throw new Error(`${PROTECTED_REFUSAL} (a chart on it would be deleted)`);
+      if (was && now && !same(was, now)) throw new Error(`${PROTECTED_REFUSAL} (a chart on it would be changed)`);
+    }
   const ids = new Set([...Object.keys(before.widgets), ...Object.keys(after.widgets)]);
   const dropped: string[] = [];
   const restored: Record<string, Removed> = {};
   const made: number[] = [];
+  // Widgets standing for Superset charts that are gone from Superset: not written to the layout.
+  const skippedGone = new Set<string>();
   const shared = (chartId: number, but: string) => Object.entries(state.charts).some(([w, c]) => c === chartId && w !== but && after.widgets[w]);
   // Charts first: a new chart needs its id before the layout can name it.
   for (const id of ids) {
@@ -294,8 +369,13 @@ export async function pushBoard(client: SupersetClient, before: BoardConfig, aft
         chartId = state.charts[id] = gone.chartId;
         if (gone.locked) state.locked.push(id);
         log(`chart ${chartId} back on the dashboard as ${id}`);
-        // As it was: nothing to write, and the author's formats stay.
-        if (gone.widget === JSON.stringify(now) || gone.locked) continue;
+        // As it was (or as Superset had it when it was removed there): nothing to write, and the author's formats stay.
+        if (gone.widget === JSON.stringify(now) || gone.widget === "" || gone.locked) continue;
+      } else if (gone.locked) {
+        // A chart of Superset's own that Lenspack can't redraw, and it is gone from Superset: left out.
+        log(`${id}: chart ${gone.chartId} is no longer in Superset, so it is left out`);
+        skippedGone.add(id);
+        continue;
       } else if (!chartId && !gone.chartId && gone.component && now.kind === "text") state.markdown[id] = gone.component;
     }
     if (now.kind === "text" && !chartId) {
@@ -322,7 +402,8 @@ export async function pushBoard(client: SupersetClient, before: BoardConfig, aft
       await client.put(`/api/v1/chart/${chartId}`, body);
       log(`chart ${chartId} ← ${id}`);
     } else {
-      const created = await client.post<{ id: number }>("/api/v1/chart", { ...body, dashboards: [dashId] });
+      // On a person's own dashboard, a new chart is theirs in Superset too (else it would be Lenspack's account's).
+      const created = await client.post<{ id: number }>("/api/v1/chart", { ...body, dashboards: [dashId], ...(owners?.length ? { owners } : {}) });
       state.charts[id] = created.id;
       state.created.push(created.id);
       made.push(created.id);
@@ -333,13 +414,16 @@ export async function pushBoard(client: SupersetClient, before: BoardConfig, aft
   state.removed = Object.fromEntries(removed);
 
   // Then the dashboard: title, layout, and its chart list (Superset reads that from positions).
-  const position = nested ? patchedPosition(old, before, after, state, { dropped, restored, hints: o.hints ?? {}, known: new Set(Object.values(given.charts)), knownMarkdown: new Set(Object.values(given.markdown)) }) : gridPosition(old, after, state, restored);
+  // What the layout draws: the board, less charts of Superset's own that are gone from Superset.
+  const drawn: BoardConfig = skippedGone.size ? { ...after, widgets: Object.fromEntries(Object.entries(after.widgets).filter(([w]) => !skippedGone.has(w))), layout: after.layout.filter((l) => !skippedGone.has(l.i)) } : after;
+  const position = nested ? patchedPosition(old, before, drawn, state, { dropped, restored, hints: o.hints ?? {}, known: new Set(Object.values(given.charts)), knownMarkdown: new Set(Object.values(given.markdown)) }) : gridPosition(old, drawn, state, restored);
   // Never a layout Superset can't draw. Problems it already had are left as they were.
   const had = new Set(layoutProblems(old));
-  const wrong = layoutProblems(position).filter((p) => !had.has(p));
+  const wrong = [...layoutProblems(position).filter((p) => !had.has(p)), ...protectedProblems(old, position, guarded)];
   if (wrong.length) {
     for (const c of made) await client.delete(`/api/v1/chart/${c}`).catch(() => {});
     log(`layout refused: ${wrong.join("; ")}`);
+    if (wrong.some((p) => p.startsWith("protected tab"))) throw new Error(`${PROTECTED_REFUSAL} (${wrong.filter((p) => p.startsWith("protected tab")).slice(0, 2).join("; ")})`);
     throw new Error(`the dashboard layout this change would save is not valid (${wrong.slice(0, 3).join("; ")}), so nothing was saved to the layout`);
   }
   for (const p of had) log(`layout already had a problem, left as it is: ${p}`);
@@ -355,6 +439,52 @@ export async function pushBoard(client: SupersetClient, before: BoardConfig, aft
   const fresh = await client.get<{ result: { changed_on: string } }>(`/api/v1/dashboard/${dashId}`);
   state.changedOn = fresh.result.changed_on;
   return state;
+}
+
+/** The charts anywhere inside these tabs (nested tabs included), by chart id. */
+function chartsOnTabs(pos: Position, tabs: readonly string[]): Set<number> {
+  const out = new Set<number>();
+  const walk = (id: string, seen: Set<string>) => {
+    const c = componentAt(pos, id);
+    if (!c || seen.has(id)) return;
+    seen.add(id);
+    if (c.type === "CHART" && typeof c.meta?.chartId === "number") out.add(c.meta.chartId);
+    for (const k of c.children ?? []) walk(k, seen);
+  };
+  for (const t of tabs) walk(t, new Set());
+  return out;
+}
+
+/** A tab's subtree as Superset draws it, without the parents lists (they follow from the tree): to tell whether it changed. */
+function subtree(pos: Position, id: string): unknown {
+  const c = componentAt(pos, id);
+  if (!c) return null;
+  const { parents: _p, children, ...rest } = c;
+  return { ...rest, children: (children ?? []).map((k) => subtree(pos, k)) };
+}
+
+/**
+ * How a new layout would change protected tabs: one line each, empty when it leaves them as they are. A protected tab
+ * keeps its existence, its place in its set, its title and everything inside it.
+ */
+export function protectedProblems(old: Position, next: Position, tabs: readonly string[]): string[] {
+  const out: string[] = [];
+  const parentOld = parentMap(old);
+  const parentNew = parentMap(next);
+  for (const id of tabs) {
+    if (!parentOld.has(id)) continue; // not drawn now: nothing to keep
+    if (!parentNew.has(id)) {
+      out.push(`protected tab ${id} would be removed`);
+      continue;
+    }
+    const holderOld = parentOld.get(id)!;
+    const holderNew = parentNew.get(id)!;
+    // Its place among the tabs beside it that are there before and after: a tab made or removed beside it doesn't move it.
+    const kept = (pos: Position, holder: string) => (componentAt(pos, holder)?.children ?? []).filter((k) => parentOld.has(k) && parentNew.has(k));
+    if (holderOld !== holderNew || kept(old, holderOld).indexOf(id) !== kept(next, holderNew).indexOf(id)) out.push(`protected tab ${id} would move`);
+    else if (JSON.stringify(subtree(old, id)) !== JSON.stringify(subtree(next, id))) out.push(`protected tab ${id} would change`);
+  }
+  return out;
 }
 
 /** Whether Superset still has this chart (a removed widget's chart, before it is put back). */
@@ -384,7 +514,11 @@ function widgetComponent(widgetId: string, config: BoardConfig, state: Dashboard
   }
   if (widget.kind === "text") {
     const id = state.markdown[widgetId] ?? `MARKDOWN-lp-${widgetId}`;
-    return { ...component(id, "MARKDOWN", parents), meta: { width: l.w, height: toSupersetH(l.h), code: widget.body } };
+    // A block someone wrote in Superset keeps its text while the note is unchanged (it is read
+    // cut to 2000 characters); a note Lenspack wrote or changed is made plain (note.ts).
+    const had = componentAt(old, id)?.meta?.code;
+    const code = typeof had === "string" && had.slice(0, 2000) === widget.body ? had : plainNote(widget.body);
+    return { ...component(id, "MARKDOWN", parents), meta: { width: l.w, height: toSupersetH(l.h), code } };
   }
   return null;
 }
@@ -406,13 +540,13 @@ function gridPosition(old: Position, config: BoardConfig, state: DashboardState,
     let cur: LayoutItem[] = [];
     let used = 0;
     for (const l of row) {
-      if (used + l.w > COLUMNS && cur.length) {
+      if (used + ownWidth(l) > COLUMNS && cur.length) {
         rowsOut.push(cur);
         cur = [];
         used = 0;
       }
       cur.push(l);
-      used += l.w;
+      used += ownWidth(l);
     }
     if (cur.length) rowsOut.push(cur);
   }
@@ -421,9 +555,11 @@ function gridPosition(old: Position, config: BoardConfig, state: DashboardState,
     const rowId = `ROW-lp-${++n}`;
     const r: Component = { ...component(rowId, "ROW", ["ROOT_ID", "GRID_ID"]), meta: { background: "BACKGROUND_TRANSPARENT" } };
     for (const l of row) {
-      // The board's grid is the layout here: the size is the board's, whatever the chart had before.
+      // The board's grid is the layout here: the size is the board's, whatever the chart had before. Its own width,
+      // as on a layout with tabs: Superset does not widen a row's last chart to the edge.
       const was = restored[l.i];
-      const c = widgetComponent(l.i, config, state, old, ["ROOT_ID", "GRID_ID", rowId], l, was ? { ...was, meta: { ...was.meta, width: l.w, height: toSupersetH(l.h) } } : undefined);
+      const size = { w: ownWidth(l), h: l.h };
+      const c = widgetComponent(l.i, config, state, old, ["ROOT_ID", "GRID_ID", rowId], size, was ? { ...was, meta: { ...was.meta, width: size.w, height: toSupersetH(l.h) } } : undefined);
       if (!c) continue;
       // A chart placed twice: each placement its own component.
       if (pos[c.id]) c.id = freshId(pos, c.id);
@@ -461,6 +597,8 @@ type PatchInputs = {
 export function patchedPosition(old: Position, before: BoardConfig, after: BoardConfig, state: DashboardState, o: PatchInputs): Position {
   const pos: Position = structuredClone(old);
   const placements = (state.placements ??= {});
+  // Tabs first: made, renamed, put back (a restore) and removed, so widgets can be placed on them.
+  if (before.tabs || after.tabs) writeTabs(pos, before.tabs ?? [], after.tabs ?? []);
   const componentOf = (w: string): string | undefined => placements[w] ?? state.markdown[w];
   const kept = new Set(Object.keys(after.widgets).map(componentOf).filter((c): c is string => !!c));
   const keptCharts = new Set(Object.entries(state.charts).filter(([w]) => after.widgets[w]).map(([, c]) => c));
@@ -509,7 +647,7 @@ export function patchedPosition(old: Position, before: BoardConfig, after: Board
     const c = widgetComponent(l.i, after, state, old, [], { w: ownWidth(l), h: l.h }, back);
     if (!c) continue;
     if (c.id in pos) c.id = freshId(pos, c.id);
-    placeComponent(pos, c, back, o.hints[l.i], componentOf);
+    placeComponent(pos, c, back, o.hints[l.i], componentOf, l.tab);
     if (state.charts[l.i]) placements[l.i] = c.id;
   }
   if (isComponent(pos.HEADER_ID)) pos.HEADER_ID.meta = { ...(pos.HEADER_ID.meta ?? {}), text: after.title };
@@ -517,11 +655,22 @@ export function patchedPosition(old: Position, before: BoardConfig, after: Board
 }
 
 /** Puts a widget's component into the layout (see patchedPosition for the order of preference). */
-function placeComponent(pos: Position, c: Component, back: Removed | undefined, hint: PlacementHint | undefined, componentOf: (w: string) => string | undefined) {
+function placeComponent(pos: Position, c: Component, back: Removed | undefined, hint: PlacementHint | undefined, componentOf: (w: string) => string | undefined, tab?: string) {
   const width = Number(c.meta?.width ?? 4);
   const drawn = reachable(pos);
   if (back?.row && drawn.has(back.row) && rowWidth(pos, back.row) + width <= COLUMNS) return insertInRow(pos, back.row, c, back.index);
   if (back?.container && drawn.has(back.container)) return void insertRow(pos, back.container, [c], back.blockIndex);
+  // The tab the board puts it on, when that tab is drawn: after or below its anchor when that is on the same tab, else at its top or bottom.
+  if (tab && drawn.has(tab) && componentAt(pos, tab)?.type === "TAB") {
+    const m = /^(after|below):(.+)$/.exec(hint?.place ?? "");
+    const anchor = m ? componentOf(m[2]!) : undefined;
+    const where = anchor && drawn.has(anchor) ? locate(pos, anchor) : null;
+    if (m && where && where.container === tab) {
+      if (m[1] === "after" && where.row && rowWidth(pos, where.row) + width <= COLUMNS) return insertInRow(pos, where.row, c, (where.index ?? -1) + 1);
+      return void insertRow(pos, tab, [c], where.blockIndex + 1);
+    }
+    return void insertRow(pos, tab, [c], hint?.place === "top" ? 0 : undefined);
+  }
   const m = /^(after|below):(.+)$/.exec(hint?.place ?? "");
   const anchor = m ? componentOf(m[2]!) : undefined;
   const at = anchor && drawn.has(anchor) ? locate(pos, anchor) : null;

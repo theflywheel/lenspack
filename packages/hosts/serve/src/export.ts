@@ -4,7 +4,7 @@ import { fullTable } from "@lenspack/agent";
 import type { Query } from "@lenspack/core";
 import { type ExportEnd, type RunOptions, type WidgetData, describeQuery, exportPages } from "@lenspack/engine";
 import { catalogueFrom } from "@lenspack/pack";
-import type { Principal } from "@lenspack/policy";
+import { type Principal, mayDownload } from "@lenspack/policy";
 import { z } from "zod";
 
 import { XLSX_MAX_ROWS, xlsxWriter } from "./xlsx";
@@ -50,10 +50,8 @@ export function exportFrom(c: ExportConfig | undefined): ExportSettings | null {
 }
 
 /** Whether this caller may export: exports on, and the caller on the list (or no list). */
-export function mayExport(s: ExportSettings | null | undefined, who: Pick<Principal, "user" | "roles">): boolean {
-  if (!s) return false;
-  if (!s.who) return true;
-  return s.who.some((e) => e === "*" || (e.startsWith("role:") ? who.roles.includes(e.slice(5)) : e.toLowerCase() === who.user.toLowerCase()));
+export function mayExport(s: ExportSettings | null | undefined, who: Pick<Principal, "user" | "roles"> & { userId?: string | number }): boolean {
+  return !!s && mayDownload(s.who, who);
 }
 
 /** How many exports run at once, and one per person. take() answers a release, or why not. */
