@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { catalogueFrom, parsePackText, type Pack } from "@lenspack/pack";
 import { describe, expect, it } from "vitest";
 
-import { ADMIN_ROLE, API_KEY_ROLE, PASSWORD_ROLE, apiKeyAdmin, apiKeyNameOk, viaApiKey, adminAccessModesFrom, adminMenuHint, passwordNameOk, adminSurfaceFrom, surfacePlan, mayUseUnder, userAccessModesFrom, usersUnder, DEFAULT_HIDDEN_REASON, PASSWORD_ADMIN, PASSWORD_ADMIN_RIGHTS, adminAccessModeFrom, adminUsersFrom, matchesEntry, passwordAdmin, rightsUnder, type Identity, type PackRule, accessNote, adminRights, mayUse, answerView, boardGrant, boardRights, contextFor, decide, deploymentContextSchema, hiddenKeys, holds, mayAdminister, otherTenant, principalOf, recordRights, reportsOn, sharingShown, shownConfig, showsStatement } from "../src";
+import { ADMIN_ROLE, API_KEY_ROLE, PASSWORD_ROLE, apiKeyAdmin, apiKeyNameOk, viaApiKey, adminAccessModesFrom, adminMenuHint, passwordNameOk, adminSurfaceFrom, surfacePlan, mayUseUnder, userAccessModesFrom, usersUnder, DEFAULT_HIDDEN_REASON, PASSWORD_ADMIN, PASSWORD_ADMIN_RIGHTS, adminAccessModeFrom, adminUsersFrom, matchesEntry, mayDownload, passwordAdmin, rightsUnder, type Identity, type PackRule, accessNote, adminRights, mayUse, answerView, boardGrant, boardRights, contextFor, decide, deploymentContextSchema, hiddenKeys, holds, mayAdminister, otherTenant, principalOf, recordRights, reportsOn, sharingShown, shownConfig, showsStatement } from "../src";
 
 // The policy kernel alone: no server, no source. Who a caller is in, what of
 // a pack they may use out. The server tests (serve/test/auth, access) prove
@@ -204,6 +204,21 @@ describe("decide", () => {
 
   it("stops at an unknown key, so a typo cannot leave a key showing", () => {
     expect(() => hiddenKeys(pack, { hide: ["deliverd_by"] })).toThrow(/deliverd_by/);
+  });
+});
+
+describe("mayDownload", () => {
+  it("no rule: everyone who can see the data; a rule: the names in any case, roles, ids and everyone", () => {
+    const ann = { user: "Ann", userId: 7, roles: ["analyst"] };
+    expect(mayDownload(undefined, ann)).toBe(true);
+    expect(mayDownload([], ann)).toBe(false);
+    expect(mayDownload(["*"], ann)).toBe(true);
+    expect(mayDownload(["ann"], ann)).toBe(true);
+    expect(mayDownload(["role:analyst"], ann)).toBe(true);
+    expect(mayDownload(["id:7"], ann)).toBe(true);
+    expect(mayDownload(["bob", "role:admin", "id:8"], ann)).toBe(false);
+    // A role entry matches roles only, whatever the user is called.
+    expect(mayDownload(["role:analyst"], { user: "role:analyst", roles: [] })).toBe(false);
   });
 });
 

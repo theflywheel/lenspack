@@ -15,6 +15,7 @@ import { brandSettings } from "./brand";
 import { cacheRoutes } from "./reuse";
 import { fileTelemetry, staticFields } from "./telemetry";
 import { explainFrom, openConfig, openSources, readConfig, readSourcesConfig, resolveSecrets } from "./config";
+import { exportFrom } from "./export";
 import { hashPassword } from "./password";
 import { startRuntime } from "./runtime";
 
@@ -96,7 +97,7 @@ async function main() {
         // With usage: in the config, every model call is also kept in a file that outlives the process.
         usageFile: config.usage ? resolve(dir, config.usage) : undefined,
         budget: config.budget,
-        app: { ui, page, auth: adapter, rights, audit, historyTurns: config.historyTurns, reuse, queue: gate, limits, explain: () => explainFrom(config.explain), brand: brand.get, ...(telemetry ? { telemetry } : {}), ...(admin && review ? { review: admin.app.review, definitions: review.turn } : {}) },
+        app: { ui, page, auth: adapter, rights, audit, historyTurns: config.historyTurns, reuse, queue: gate, limits, explain: () => explainFrom(config.explain), export: exportFrom(config.export), brand: brand.get, ...(telemetry ? { telemetry } : {}), ...(admin && review ? { review: admin.app.review, definitions: review.turn } : {}) },
         log,
         routes: (rt) => {
           if (!review && !cachePage) return () => {};

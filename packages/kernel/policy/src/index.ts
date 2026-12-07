@@ -479,6 +479,18 @@ export function matchesEntry(id: { user: string; userId?: string | number }, ent
   return entry === id.user;
 }
 
+/**
+ * Whether a caller may download data as a file (a widget's rows, a chat answer's query). The deployment's rule lists
+ * user names, matched whatever their case, `role:<name>`, `id:<n>`, or "*" for everyone signed in; with no rule,
+ * everyone who can see the data may. A download runs under the caller's scope and hidden keys like any query, so it
+ * never shows more than they already see.
+ */
+export function mayDownload(rule: readonly string[] | undefined, who: { user: string; userId?: string | number; roles?: readonly string[] }): boolean {
+  if (!rule) return true;
+  const named = (e: string) => !e.startsWith("role:") && !e.startsWith("id:") && e.toLowerCase() === who.user.toLowerCase();
+  return rule.some((e) => e === "*" || named(e) || matchesEntry(who, e, who.roles ?? []));
+}
+
 /** May use the admin pages at all (adminRights().administer). */
 export const mayAdminister = (who: { roles?: readonly string[] }) => adminRights(who).administer;
 

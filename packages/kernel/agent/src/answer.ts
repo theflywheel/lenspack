@@ -36,6 +36,9 @@ export type AnswerCall = {
   total: number;
   /** A saved answer, replayed from its stored plan: the data is as of this time. */
   saved?: { asOf: string };
+  /** The query as it ran, and the "now" it ran at (ISO): enough to run it again in full, for a download. */
+  query?: Query;
+  now?: string;
 };
 
 /** One dashboard filter the viewer had picked when they asked. */
@@ -112,25 +115,30 @@ const GRAIN_LABEL: Record<string, string> = { hour: "Hour", day: "Day", week: "W
 
 /** The rows behind a query's answer as a table: its own columns, named by the pack's labels. */
 export function answerTable(query: Query, data: WidgetData, pack: Pack): { columns: AnswerColumn[]; rows: AnswerCell[][]; total: number } {
+  const t = fullTable(query, data, pack);
+  return { columns: t.columns, rows: t.rows.slice(0, ANSWER_LIMITS.rows).map((r) => r.map(cell)), total: t.rows.length };
+}
+
+/**
+ * Every row of a query's answer under the pack's labels, values as they came: answerTable uncut, for a download.
+ * `label` names a dimension or measure key (a download uses the catalogue's, as the board's headers do).
+ */
+export function fullTable(query: Query, data: WidgetData, pack: Pack, label: (key: string) => string = (k) => labelOf(pack, k)): { columns: AnswerColumn[]; rows: unknown[][] } {
   if (query.kind === "rows" || query.kind === "points") {
     const records = data.records ?? [];
     const keys = query.kind === "rows" ? (data.columns ?? query.columns) : [...new Set(records.flatMap((r) => Object.keys(r)))];
-    const named: Record<string, string> = query.kind === "points" ? { lat: "Latitude", lon: "Longitude", ...(query.color ? { color: labelOf(pack, query.color) } : {}), ...(query.label ? { label: labelOf(pack, query.label) } : {}), ...(query.size ? { size: labelOf(pack, query.size) } : {}) } : {};
-    return {
-      columns: keys.map((k) => ({ key: k, label: named[k] ?? labelOf(pack, k) })),
-      rows: records.slice(0, ANSWER_LIMITS.rows).map((r) => keys.map((k) => cell(r[k]))),
-      total: records.length,
-    };
+    const named: Record<string, string> = query.kind === "points" ? { lat: "Latitude", lon: "Longitude", ...(query.color ? { color: label(query.color) } : {}), ...(query.label ? { label: label(query.label) } : {}), ...(query.size ? { size: label(query.size) } : {}) } : {};
+    return { columns: keys.map((k) => ({ key: k, label: named[k] ?? label(k) })), rows: records.map((r) => keys.map((k) => r[k])) };
   }
   const rows = data.rows;
   const extra = query.measures ?? [];
   const has = (f: (r: WidgetData["rows"][number]) => unknown) => rows.some((r) => f(r) !== undefined);
   const columns: (AnswerColumn & { get: (r: WidgetData["rows"][number]) => unknown })[] = [];
-  if (query.kind === "breakdown") columns.push({ key: "group", label: labelOf(pack, query.dimension), get: (r) => r.group });
+  if (query.kind === "breakdown") columns.push({ key: "group", label: label(query.dimension), get: (r) => r.group });
   if (query.kind === "series") columns.push({ key: "group", label: GRAIN_LABEL[query.grain] ?? query.grain, get: (r) => r.group });
-  if (query.kind !== "value" && has((r) => r.series) && query.by) columns.push({ key: "series", label: labelOf(pack, query.by), get: (r) => r.series });
-  columns.push({ key: "value", label: data.label ? data.label.charAt(0).toUpperCase() + data.label.slice(1) : labelOf(pack, query.measure), format: data.format, get: (r) => r.value });
-  for (const k of extra) columns.push({ key: k, label: labelOf(pack, k), format: data.measures?.find((m) => m.key === k)?.format, get: (r) => r.values?.[k] });
+  if (query.kind !== "value" && has((r) => r.series) && query.by) columns.push({ key: "series", label: label(query.by), get: (r) => r.series });
+  columns.push({ key: "value", label: data.label ? data.label.charAt(0).toUpperCase() + data.label.slice(1) : label(query.measure), format: data.format, get: (r) => r.value });
+  for (const k of extra) columns.push({ key: k, label: label(k), format: data.measures?.find((m) => m.key === k)?.format, get: (r) => r.values?.[k] });
   if (has((r) => r.share)) columns.push({ key: "share", label: "Share", format: "percent", get: (r) => r.share });
   const compare = query.kind === "value" ? data.compare : undefined;
   if (compare || has((r) => r.compare)) {
@@ -138,11 +146,7 @@ export function answerTable(query: Query, data: WidgetData, pack: Pack): { colum
     columns.push({ key: "change", label: "Change", format: "percent", get: (r) => (r.compare ?? compare)?.delta });
   }
   if (!(measured(query) && query.compute)) columns.push({ key: "count", label: "Records", get: (r) => r.count });
-  return {
-    columns: columns.map(({ get: _get, ...c }) => c),
-    rows: rows.slice(0, ANSWER_LIMITS.rows).map((r) => columns.map((c) => cell(c.get(r)))),
-    total: rows.length,
-  };
+  return { columns: columns.map(({ get: _get, ...c }) => c), rows: rows.map((r) => columns.map((c) => c.get(r))) };
 }
 
 export type AnswerContext = AnswerView & {
@@ -178,6 +182,8 @@ export function answerCall(e: DataCall, o: AnswerContext): AnswerCall {
   return {
     tool: "query",
     description,
+    query,
+    now: e.now.toISOString(),
     ...(o.sql && statements.length ? { statements } : {}),
     ...(after ? { after } : {}),
     ...answerTable(query, data, o.pack),

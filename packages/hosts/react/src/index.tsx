@@ -1,5 +1,5 @@
 export { BoardProvider, useBoard, useBoardOps } from "./provider";
-export { Board, WidgetFrame, type RemovedWidget } from "./grid";
+export { Board, ExportButton, WidgetFrame, type RemovedWidget } from "./grid";
 export { DrillPath, FilterBar, useFilters } from "./filter-bar";
 export { VersionHistory, useVersions, versionByline } from "./versions";
 export { Markdown, type MarkdownClasses, parseBlocks, renderInline } from "./markdown";

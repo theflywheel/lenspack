@@ -117,6 +117,30 @@ tr.lp-drillable:hover { background: var(--lp-hover); }
 .lp-widget:hover .lp-widget-remove, .lp-widget:focus-within .lp-widget-remove { opacity: 1; }
 @media (hover: none) { .lp-widget-remove { opacity: 1; } }
 
+/* The download button sits left of the remove button, shown the same way; its menu opens below it. */
+.lp-widget:has(.lp-widget-export) .lp-widget-head { padding-right: 22px; }
+.lp-widget:has(.lp-widget-export):has(.lp-widget-remove) .lp-widget-head { padding-right: 50px; }
+.lp-widget-export { position: absolute; top: 8px; right: 8px; z-index: 3; }
+.lp-widget:has(.lp-widget-remove) .lp-widget-export { right: 34px; }
+.lp-widget-export-button {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0;
+  border-radius: var(--lp-radius); background: transparent; color: var(--lp-muted); cursor: pointer; opacity: 0;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+.lp-widget-export-button:hover { background: var(--lp-hover); color: var(--lp-fg); }
+.lp-widget-export-button:focus-visible, .lp-widget-export[data-open] .lp-widget-export-button { opacity: 1; }
+.lp-widget:hover .lp-widget-export-button, .lp-widget:focus-within .lp-widget-export-button { opacity: 1; }
+@media (hover: none) { .lp-widget-export-button { opacity: 1; } }
+.lp-widget-export-busy { font-size: 14px; line-height: 1; }
+.lp-widget-export-menu, .lp-widget-export-problem {
+  position: absolute; top: 28px; right: 0; min-width: 160px; max-width: 260px; margin: 0; padding: 4px;
+  border: 1px solid var(--lp-border); border-radius: var(--lp-radius); background: var(--lp-bg); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+}
+.lp-widget-export-menu button { display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--lp-radius); background: transparent; color: var(--lp-fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.lp-widget-export-menu button:hover, .lp-widget-export-menu button:focus-visible { background: var(--lp-hover); }
+.lp-widget-export-limit { margin: 4px 8px 2px; font-size: 11px; line-height: 1.4; color: var(--lp-muted); }
+.lp-widget-export-problem { padding: 6px 8px; font-size: 12px; line-height: 1.4; color: var(--lp-refused, var(--lp-fg)); cursor: pointer; }
+
 /* The grid library's own rules that matter, in the board's colours (its stylesheet is not needed). */
 .react-grid-layout { position: relative; }
 .react-grid-item { box-sizing: border-box; }

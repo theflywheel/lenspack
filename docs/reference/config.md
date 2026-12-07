@@ -33,6 +33,7 @@ mode most options change while the server runs: see the "runtime?" column [below
 | `proposals` | the folder for each pack's `<name>.proposals.json` (default: the config's folder) | [Write a pack](../extending/write-a-pack.md#7-give-it-to-a-model) |
 | `features` | starting values for switches | [Feature switches](../operating/switches.md) |
 | `brand` | the assistant's name and button label: `{ name, buttonLabel, i18n, icon, poweredBy }` | [Naming the assistant](../features/naming.md) |
+| `export` | CSV and Excel downloads: `true`, or `{ maxRows, pageRows, formats, who, concurrent, maxSeconds }`; off unless set | [Downloads](../features/downloads.md) |
 | `telemetry` | usage records: `{ dir, retentionDays, fields }` (`groups` and `items` are the older switches, still read; `questionText` is the older name of `fields.question-text`) | [Telemetry](../features/telemetry.md) |
 | `context` | your own labels for a board, a dataset or `role:<name>` (the fields are named `campaign`, `campaignType` and `country`), for telemetry | [Telemetry](../features/telemetry.md#tagging-records-with-your-own-context) |
 
@@ -230,6 +231,14 @@ Generated from the schema by `pnpm docs:keys`; the text above is written by hand
 | `brand.i18n.pt.buttonLabel` | string |  |  |
 | `brand.icon` | string |  |  |
 | `brand.poweredBy` | boolean |  |  |
+| `export` | boolean or object |  |  |
+| `export (form 2).enabled` | boolean |  | `true` |
+| `export (form 2).maxRows` | number |  | `100000` |
+| `export (form 2).pageRows` | number |  | `5000` |
+| `export (form 2).formats` | list of `csv`, `xlsx` |  | `["csv","xlsx"]` |
+| `export (form 2).who` | list of string |  |  |
+| `export (form 2).concurrent` | number |  | `2` |
+| `export (form 2).maxSeconds` | number |  | `600` |
 
 <!-- /keys:lenspack.yaml -->
 

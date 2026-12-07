@@ -22,7 +22,7 @@ Under `/api`, on the standalone server (`lenspack serve`, the demo) and, below i
 
 | route | what it does |
 |---|---|
-| `GET /api` | the packs the caller may open, each with its boards, whether chat is on, the models, speech settings and, when signed in, `me` (`user`, `edit`, `maintain`, `usage`) |
+| `GET /api` | the packs the caller may open, each with its boards, whether chat is on, the models, speech settings, `export` (the download formats and row limit, or `null` when the caller may not download) and, when signed in, `me` (`user`, `edit`, `maintain`, `usage`) |
 | `GET /api/<pack>` | the pack's description, instructions, boards and catalogue as the caller may see it |
 | `GET /api/_people` | names an editor may share a board with: `{ "people": ["…"] }`. `403` for anyone without the editor right |
 | `GET /api/<pack>/pack` | the pack file (`{ yaml }`); `403` for a caller some keys are hidden from |
@@ -32,6 +32,7 @@ Under `/api`, on the standalone server (`lenspack serve`, the demo) and, below i
 | `GET /api/<pack>/<board>/data` | every widget's data under the current selections |
 | `GET /api/<pack>/<board>/page?widget=<id>&page=<n>` | one page of a table's rows |
 | `GET /api/<pack>/<board>/options?field=<dimension>` | the values a filter can pick |
+| `GET /api/<pack>/<board>/export?widget=<id>&format=csv\|xlsx` | a widget's data as a file, under the board's selections; or `?q=<query JSON>&now=<ISO time>` for a chat answer's query. `403` when downloads are off or not open to the caller. See [Downloads](../features/downloads.md) |
 | `GET /api/<pack>/<board>/suggestions?lang=` | the most-asked questions on this board by people with the same access: `{ "suggestions": ["…"] }` |
 | `GET /api/<pack>/<board>/versions` | the board's versions |
 | `GET /api/<pack>/<board>/turn?key=<key>` | what one of the caller's own chat turns did, by the key its chat request sent: `{ version, turn: { state, from, to, changes, reply } }`, where `version` is the board's version now. `404` (still with `version`) when no turn is known under the key. See [Dashboard edits](../features/dashboard-edits.md#when-the-reply-is-cut-off) |

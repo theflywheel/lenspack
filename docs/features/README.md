@@ -13,6 +13,7 @@ Every feature listed here is on the main branch; what changed lately, and what i
 | [Answering questions](answering.md) | Ask in words; get numbers from the pack's measures, in the language you asked in. | all |
 | [The compute step](compute.md) | Rates, changes, rolling averages and summaries per group, worked out on the source's answer. | all |
 | [How this was worked out](explain.md) | Under each answer: each data call in plain words, its SQL and its rows. | Superset, standalone |
+| [Downloads](downloads.md) | A widget's data, or a chat answer's query, as a CSV or Excel file with every row. Off unless set. | standalone, React |
 | [Saved answers](saved-answers.md) | A repeated question is answered again on fresh data, without the model. | Superset, standalone |
 | [Busy hours](busy-hours.md) | A queue with a place in line, retries on rate limits, one change at a time per board. | Superset, standalone |
 | [Question limits](limits.md) | How many questions each person may ask a day, a minute and an hour. Off unless set. | Superset, standalone |

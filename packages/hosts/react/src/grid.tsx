@@ -4,6 +4,7 @@ import { Responsive, WidthProvider, type Layout } from "react-grid-layout";
 import { type Widget, describeQuery } from "@lenspack/core";
 
 import { useBoard } from "./provider";
+import type { ExportFormat } from "./types";
 import { type WidgetRegistry, defaultWidgets } from "./widgets";
 
 const Grid = WidthProvider(Responsive);
@@ -35,8 +36,84 @@ const CrossIcon = () => (
   </svg>
 );
 
+const DownloadIcon = () => (
+  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+    <path d="M8 2.5v7.5M4.75 7 8 10.25 11.25 7M3 13.25h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+  </svg>
+);
+
+const FORMAT_NAMES: Record<ExportFormat, string> = { csv: "CSV", xlsx: "Excel (.xlsx)" };
+
+/** The widget's download button: one format downloads at once; several open a short menu. */
+export function ExportButton({ id, title }: { id: string; title: string }) {
+  const { host, selections } = useBoard();
+  const exports = host.exports;
+  const [open, setOpen] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const box = React.useRef<HTMLDivElement>(null);
+  // The menu closes on a press elsewhere or Escape, as a menu does.
+  React.useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", away);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", away);
+    };
+  }, [open]);
+  if (!exports?.formats.length) return null;
+  const go = async (format: ExportFormat) => {
+    setOpen(false);
+    setBusy(true);
+    setProblem(null);
+    try {
+      await exports.download(id, format, selections);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const limit = exports.maxRows ? `Up to ${exports.maxRows.toLocaleString()} rows; the file says so if there are more.` : undefined;
+  return (
+    <div ref={box} className="lp-widget-export" data-open={open || busy || !!problem || undefined}>
+      <button
+        type="button"
+        className="lp-widget-export-button"
+        aria-label={`Download ${title}`}
+        title={busy ? "Preparing the file…" : `Download ${title}${limit ? `. ${limit}` : ""}`}
+        aria-expanded={exports.formats.length > 1 ? open : undefined}
+        disabled={busy}
+        data-testid={`export-${id}`}
+        onClick={() => (exports.formats.length === 1 ? void go(exports.formats[0]!) : setOpen((o) => !o))}
+      >
+        {busy ? <span className="lp-widget-export-busy" aria-hidden="true">…</span> : <DownloadIcon />}
+      </button>
+      {open && (
+        <div className="lp-widget-export-menu" role="menu">
+          {exports.formats.map((f) => (
+            <button key={f} type="button" role="menuitem" data-testid={`export-${id}-${f}`} onClick={() => void go(f)}>
+              {FORMAT_NAMES[f]}
+            </button>
+          ))}
+          {limit && <p className="lp-widget-export-limit">{limit}</p>}
+        </div>
+      )}
+      {problem && (
+        <p className="lp-widget-export-problem" role="alert" onClick={() => setProblem(null)}>
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function WidgetFrame({ id, widget, registry, showQuery, onRemove }: { id: string; widget: Widget; registry: WidgetRegistry; showQuery?: boolean; onRemove?: () => void }) {
-  const { data, currency } = useBoard();
+  const { data, currency, host, previewing } = useBoard();
+  // An older version on screen is not what the server would export: no button while one is shown.
+  const exportable = widget.kind !== "text" && !!host.exports?.formats.length && !previewing;
   const Body = (registry[widget.kind] ?? defaultWidgets[widget.kind]) as React.ComponentType<{ id?: string; widget: Widget; data?: unknown; currency?: string }>;
   return (
     <div className="lp-widget" data-widget={id} data-kind={widget.kind}>
@@ -47,6 +124,7 @@ export function WidgetFrame({ id, widget, registry, showQuery, onRemove }: { id:
         {showQuery && widget.kind !== "text" && <span className="lp-widget-query">{describeQuery(widget.query)}</span>}
         {data[id]?.notes?.map((n) => <span key={n} className="lp-widget-note">{n}</span>)}
       </div>
+      {exportable && <ExportButton id={id} title={widget.title} />}
       {/* No confirmation: removing is a version like any edit, and the host offers an undo. */}
       {onRemove && (
         <button type="button" className="lp-widget-remove" aria-label={`Remove ${widget.title}`} title={`Remove ${widget.title}`} data-testid={`remove-${id}`} onClick={onRemove}>
@@ -147,7 +225,7 @@ export function Board({
         isResizable={movable}
         draggableHandle=".lp-drag-handle"
         // The × is inside the frame, not the handle, but a press on it must never start a drag.
-        draggableCancel=".lp-widget-remove"
+        draggableCancel=".lp-widget-remove, .lp-widget-export"
         onBreakpointChange={(bp) => setBreakpoint(bp as keyof typeof COLS)}
         onDragStart={() => setGesture(true)}
         onResizeStart={() => setGesture(true)}

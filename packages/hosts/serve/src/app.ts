@@ -3,8 +3,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { type ModelMessage, type ToolSet, type UIMessage, type UIMessageChunk, type UIMessageStreamWriter, convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, stepCountIs, streamText } from "ai";
 
-import { type BoardConfig, type BoardOp, type BoardStore, type Catalogue, NOT_SHARED, type Ownership, type Sharing, type PersonalPort, type WriteCheck, RefusedWrite, applyOps, guardedStore, boardConfigSchema, changesSince, describeChanges, emptyBoard, opSchema, querySchema, recentRemovals, stagedStore, summarise } from "@lenspack/core";
-import { type Connector, type Ctx, type Notice, ResolveError, budgetedConnector, checkOps, dimensionValues, emptyQueryMeter, explain, meteredConnector, resolveBoard, widgetPage } from "@lenspack/engine";
+import { type BoardConfig, type BoardOp, type BoardStore, type Catalogue, NOT_SHARED, type Ownership, type Query, type Sharing, type PersonalPort, type WriteCheck, RefusedWrite, applyOps, guardedStore, boardConfigSchema, changesSince, describeChanges, emptyBoard, opSchema, querySchema, recentRemovals, stagedStore, summarise } from "@lenspack/core";
+import { type Connector, type Ctx, type Notice, ResolveError, budgetedConnector, checkOps, dimensionValues, emptyQueryMeter, explain, meteredConnector, resolveBoard, widgetPage, widgetQuery } from "@lenspack/engine";
 import { type AnswerCard, type Asker, type DataCall, type ProposalStore, type Reuse, type ReuseBase, type ReuseTurn, type TurnDefinitions, type Telemetry, type TurnCapture, type TurnGate, type TurnLog, type TurnResult, type TabPort, answerCard, boardTools, clarifyOf, clarifyTool, definitionsKey, earlierRepliesText, localTurnGate, looksLikeEdit, memoryTurnLog, messageLanguage, queriedLines, quickReplyOf, selectionsFrom, tabsText, toVercelAI, unconnectedText, turnKeyOf, viewFrom, widgetChanges } from "@lenspack/agent";
 import { NOT_TURNED_ON_MESSAGE, type Principal, accessNote, adminRights, answerView, boardRights, decide, limitLanguage, limitMessage, mayUse, offeredModels, otherTenant, principalOf, sameUser, sharingShown, shownConfig, showsStatement, viewerSelections } from "@lenspack/policy";
 import { type Pack, catalogueFrom } from "@lenspack/pack";
@@ -12,6 +12,7 @@ import { type Pack, catalogueFrom } from "@lenspack/pack";
 import type { Audit } from "./audit";
 import { type Access, type AuthAdapter, NO_RIGHTS, type PackRule, type Rights, withRights } from "./auth";
 import type { LimitCounter, LimitPlace } from "./limits";
+import { type ExportFormat, type ExportSettings, describeExport, exportSlots, mayExport, streamExport } from "./export";
 import { BodyTooLarge, escapeHtml, json, readBody, readJson as read, scriptJson, serveStatic } from "./http";
 import { type Provider, effortFor, publicView, shapeCall, stopOnRepeatedRefusals } from "./llm";
 import { type Budget, type CallRecord, type UsageLedger, type UsageSink, overBudget, recordCall, turnCost, turnSummary, usageLedger, usageReport, withMeter } from "./metering";
@@ -57,6 +58,8 @@ export type Host = {
    * fields are switched off, for example.
    */
   unavailable?: () => ReadonlyMap<string, Notice> | undefined;
+  /** The source's row cap per statement (its maxRows), when it has one: an export's pages stay under it. */
+  rowCap?: number;
 };
 
 export type AppOptions = {
@@ -175,6 +178,8 @@ export type AppOptions = {
    * answer card's and busy reply's words, and the bundled UI's page. Absent: Lenspack.
    */
   brand?: () => Brand;
+  /** Downloads of a widget's or a chat answer's data as CSV or XLSX (lenspack.yaml `export:`, export.ts). Absent: off. */
+  export?: ExportSettings | null;
 };
 
 /**
@@ -475,6 +480,9 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
     setInterval(() => void opts.audio?.sweep(), 86_400_000).unref();
   }
 
+  // Exports running now: a few at once, one per person.
+  const exports = exportSlots(() => opts.export?.concurrent ?? 0);
+
   // What the client needs to show the mic; null when speech is off.
   const speechInfo = () => (opts.speech?.apiKey ? { maxSeconds: opts.speech.maxSeconds ?? 60 } : null);
 
@@ -536,7 +544,9 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
         );
         // Absent on an open server: there is no one to name.
         const me = access ? { user: who.user, edit: who.edit, maintain: !!who.maintain, usage: who.usage, ...(signOutUrl ? { signOut: signOutUrl } : {}) } : undefined;
-        return json(res, 200, { examples: list, chat: offered().length > 0, models: offered().map(publicView), speech: speechInfo(), ...(me ? { me } : {}) });
+        // Downloads, for those who may: the formats, and where a file stops.
+        const exporting = mayExport(opts.export, who) && opts.export ? { formats: opts.export.formats, maxRows: opts.export.maxRows } : null;
+        return json(res, 200, { examples: list, chat: offered().length > 0, models: offered().map(publicView), speech: speechInfo(), export: exporting, ...(me ? { me } : {}) });
       }
       // What chat has cost since the server started: for those given the usage right (maintainers, unless said otherwise), as it names every user.
       if (packName === "_usage" && req.method === "GET") {
@@ -764,6 +774,10 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
         }
         case "GET options":
           return json(res, 200, await dimensionValues(url.searchParams.get("field") ?? "", run));
+        // A download: ?widget=<id> with the board's selections (f_<field>), or ?q=<query> (a chat answer's, with
+        // ?now= the time it ran at); ?format=csv|xlsx. The caller's scope and hidden keys apply as to any query.
+        case "GET export":
+          return exportData(res, url, h, board.config, boardId, who, ctx);
         // The questions asked most on this board by people with the caller's access: the chat's suggestion chips.
         case "GET suggestions":
           return json(res, 200, { suggestions: (await opts.reuse?.suggestions({ board: boardId, pack: h.name, scope: ctx, lang: url.searchParams.get("lang") })) ?? [] });
@@ -841,6 +855,51 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
       return json(res, e instanceof RefusedWrite ? 403 : 500, { error: e instanceof Error ? e.message : String(e) });
     }
   };
+
+  async function exportData(res: ServerResponse, url: URL, h: Host, config: BoardConfig, boardId: string, who: Principal, ctx: Ctx) {
+    const settings = opts.export;
+    const base = { user: who.user, pack: h.name, board: boardId, action: "export" };
+    if (!settings || !mayExport(settings, who)) {
+      audit({ ...base, outcome: "denied" });
+      return json(res, 403, { error: settings ? "Exports are not open to you on this server" : "Exports are off on this server" });
+    }
+    const format = (url.searchParams.get("format") ?? "csv") as ExportFormat;
+    if (!settings.formats.includes(format)) return json(res, 400, { error: `format is one of ${settings.formats.join(", ")}` });
+    const widget = url.searchParams.get("widget");
+    const selections = selectionsOf(url);
+    const at = url.searchParams.get("now");
+    const now = at ? new Date(at) : null;
+    if (now && Number.isNaN(now.getTime())) return json(res, 400, { error: "now is an ISO time" });
+    const run = { pack: h.pack, connector: h.connector, ctx: now ? { ...ctx, now } : ctx };
+    let query: Query;
+    try {
+      query = widget ? widgetQuery(config, widget, run, selections) : querySchema.parse(JSON.parse(url.searchParams.get("q") ?? "null"));
+    } catch (e) {
+      return json(res, 400, { error: e instanceof ResolveError ? e.message : "say what to export: ?widget=<id>, or ?q=<query>" });
+    }
+    const title = (widget ? config.widgets[widget]?.title : url.searchParams.get("title")?.slice(0, 120)) || config.title;
+    const release = exports.take(who.user);
+    if (typeof release === "string") {
+      audit({ ...base, outcome: "refused", detail: "busy" });
+      return json(res, 429, { error: release });
+    }
+    const filters = Object.fromEntries(Object.entries(selections).filter(([, v]) => v));
+    const about: [string, string][] = [["Board", config.title], ...(widget ? ([["Widget", title]] as [string, string][]) : []), ...Object.entries(filters).map(([k, v]) => [`Filter: ${h.pack.dimensions.find((d) => d.key === k)?.label ?? k}`, v] as [string, string])];
+    const what = { ...(widget ? { widget } : { query: describeExport(query, h.pack, settings.maxRows, now ?? undefined).slice(0, 500) }), ...(Object.keys(filters).length ? { filters } : {}) };
+    try {
+      const r = await streamExport(res, { query, run, format, settings, title, rowCap: h.rowCap, about });
+      // No row data here: what was exported, how much, and how it ended.
+      audit({ ...base, outcome: r.stopped === "error" ? "refused" : "ok", detail: `${format}, ${r.rows} rows${r.capped ? ", capped" : ""}${r.stopped ? `, stopped (${r.stopped})` : ""}`, export: { ...what, format, rows: r.rows, capped: r.capped, ...(r.stopped ? { stopped: r.stopped } : {}), ms: r.ms } });
+    } catch (e) {
+      // Before anything was sent: the first page was refused, or the source failed.
+      const refused = e instanceof ResolveError;
+      audit({ ...base, outcome: "refused", detail: `${format}: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, export: { ...what, format, rows: 0, capped: false } });
+      if (!res.headersSent) return json(res, refused ? 400 : 502, { error: e instanceof Error ? e.message.slice(0, 300) : String(e) });
+      res.destroy();
+    } finally {
+      release();
+    }
+  }
 
   // Everything the chat model and the reviewer read of the board is as the caller is shown it (shownConfig, from h.ctx):
   // the prompt, the summaries before and after, and the tools' results.
