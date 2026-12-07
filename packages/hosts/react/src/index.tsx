@@ -1,6 +1,6 @@
 export { BoardProvider, useBoard, useBoardOps } from "./provider";
 export { Board, ExportButton, WidgetFrame, type RemovedWidget } from "./grid";
-export { DrillPath, FilterBar, useFilters } from "./filter-bar";
+export { DateRangeInputs, DrillPath, FilterBar, rangeEnds, useFilters } from "./filter-bar";
 export { VersionHistory, useVersions, versionByline } from "./versions";
 export { Markdown, type MarkdownClasses, parseBlocks, renderInline } from "./markdown";
 export { ChartWidget, KpiWidget, TableWidget, TextWidget, defaultWidgets, type WidgetProps, type WidgetRegistry } from "./widgets";

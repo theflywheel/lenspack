@@ -273,9 +273,14 @@ export const filterSchema = z.object({
   type: z.enum(["select", "search", "daterange", "host"]),
   label: z.string().min(1),
   // Filters narrow by a dimension the pack actually has. A daterange filter
-  // sets the time window of the widgets it applies to instead; its field is
-  // "time". A host filter's field is the dimension it is on, if any, else "".
+  // on "time" sets the time window of the widgets it applies to instead; on a
+  // time dimension it narrows by that dimension, so one widget can take two
+  // date ranges ("signed up in March, renewed after June"). A host filter's
+  // field is the dimension it is on, if any, else "".
   field: z.string(),
+  // A daterange on a time dimension: keep rows whose value is within the range
+  // (the default), or after its last day. A value with no date is in neither.
+  match: z.enum(["within", "after"]).optional(),
   applies: z.array(z.string()).min(1),
   // The selection before anyone picks one. A daterange's window: the last N
   // calendar months or days up to today, in the pack's time zone. A select's

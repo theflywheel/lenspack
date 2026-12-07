@@ -3,7 +3,7 @@ import * as React from "react";
 import { BookOpen, ChevronDown, Copy, History, LayoutGrid, Lock, Plus, RotateCcw, Trash2, Undo2, Users, X } from "lucide-react";
 
 import type { Board as BoardT, Catalogue } from "@lenspack/core";
-import { Board, BoardProvider, DrillPath, lazyAdapter, useBoard, useFilters, useVersions, versionByline, type BoardHost, type ExportFormat, type FilterOption, type RemovedWidget, type WidgetData } from "@lenspack/react";
+import { Board, BoardProvider, DateRangeInputs, DrillPath, lazyAdapter, useBoard, useFilters, useVersions, versionByline, type BoardHost, type ExportFormat, type FilterOption, type RemovedWidget, type WidgetData } from "@lenspack/react";
 import { download, queryExportPath, widgetExportPath } from "./download";
 
 import { Button } from "./components/ui/button";
@@ -76,6 +76,9 @@ function FilterBar() {
       {filters.map((f) => (
         <div key={f.id} className="flex items-center gap-2 text-sm" title={f.narrows}>
           <span className="text-muted-foreground">{f.label}</span>
+          {f.type === "daterange" ? (
+            <DateRangeInputs filter={f} value={f.value} onChange={(v) => select(f.field, v)} className="h-7 rounded-md border border-input bg-transparent px-2 text-sm dark:bg-input/30" />
+          ) : (
           <Select value={f.value || "__all__"} onValueChange={(v) => select(f.field, v === "__all__" ? "" : v)}>
             <SelectTrigger size="sm" className="min-w-32" data-testid={`filter-${f.field}`}>
               <SelectValue />
@@ -89,6 +92,7 @@ function FilterBar() {
               ))}
             </SelectContent>
           </Select>
+          )}
         </div>
       ))}
       {active && (
