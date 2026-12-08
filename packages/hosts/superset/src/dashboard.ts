@@ -1,11 +1,11 @@
-import { type BoardConfig, type LayoutItem, type TabDef, type Widget, boardConfigSchema } from "@lenspack/core";
+import { type BoardConfig, type LayoutItem, type TabDef, type Widget, boardConfigSchema, compact, perTab, readingOrder as tabReadingOrder, sameRow } from "@lenspack/core";
 import type { Pack } from "@lenspack/pack";
 
 import type { Binding } from "./catalogue";
 import type { SupersetClient } from "./client";
 import { type PlacedChart, filtersFromNative, nativeFiltersAfter } from "./filters";
 import { plainNote } from "./note";
-import { type Component, type Position, COLUMNS, componentAt, defaultContainer, freshId, hasTabs, insertInRow, insertRow, isComponent, layoutProblems, locate, nestedLayout, openTab, parentMap, reachable, removeComponent, rowWidth, tabDefs, wrapRow, writeTabs } from "./layout";
+import { type Component, type Position, COLUMNS, componentAt, defaultContainer, freshId, hasColumns, hasTabs, insertInRow, insertRow, isComponent, layoutProblems, locate, nestedLayout, openTab, parentMap, reachable, removeComponent, rowWidth, tabDefs, wrapRow, writeTabs } from "./layout";
 import { type LockKind, chartToWidget, queryContextOf, widgetToChart } from "./query";
 
 // A Superset dashboard is the board. Reading one: its charts become widgets
@@ -69,7 +69,11 @@ export type PlacementHint = { place: string; tabs?: string[] };
 
 /** Said when a move can't be written: the layout has tabs or columns, which the board's grid does not model yet. */
 export const MOVE_REFUSAL =
-  "This dashboard has tabs (or columns), and the assistant can't move charts on it yet. Move the chart in Superset: Edit dashboard, then drag it. Adding, resizing, changing and removing charts work here.";
+  "This dashboard has columns, and the assistant can't move charts on it yet. Move the chart in Superset: Edit dashboard, then drag it. Adding, resizing, changing and removing charts work here.";
+
+/** Said when a whole layout with places swapped (not the assistant's own move) is saved to a dashboard with tabs. */
+export const DRAG_REFUSAL =
+  "On a dashboard with tabs, the assistant can't move charts by saving a whole layout. Ask the assistant to move the chart, or move it in Superset: Edit dashboard, then drag it.";
 
 /** Removed widgets remembered per dashboard. */
 const REMEMBERED = 50;
@@ -173,13 +177,26 @@ export function dashboardToBoard(read: Awaited<ReturnType<typeof readDashboard>>
     layout.push(at(id, c.id, x, y, w, h));
     return h;
   };
-  let y = 0;
+  // Each tab is a grid of its own (the kernel's tabGrids): its rows start at its own top.
+  const tops = new Map<string | undefined, number>();
   const placed = new Set<number>();
+  // With tabs or columns the layout is changed in place, row by row (patchedPosition), so the board keeps Superset's
+  // rows exactly: every widget in a row stands as tall as the row. A short chart beside a tall one then leaves no gap
+  // under it on the board that Superset doesn't have, for the next row to slide up into when the grid is tidied.
+  const rowTall = nestedLayout(position);
+  const evenUp = (from: number, tallest: number) => {
+    if (rowTall) for (const item of layout.slice(from)) item.h = tallest;
+  };
   for (const row of rows(position)) {
+    const tab = row[0] ? tabAt(row[0].id) : undefined;
+    let y = tops.get(tab) ?? 0;
     let x = 0;
     let tallest = 0;
+    let line = layout.length;
     for (const c of row) {
       if (x + (c.meta?.width ?? 4) > 12) {
+        evenUp(line, tallest);
+        line = layout.length;
         y += tallest;
         x = 0;
         tallest = 0;
@@ -188,9 +205,11 @@ export function dashboardToBoard(read: Awaited<ReturnType<typeof readDashboard>>
       if (c.type === "CHART") placed.add(c.meta?.chartId);
       x += Math.max(1, Math.min(12, c.meta?.width ?? 4));
     }
-    y += tallest;
+    evenUp(line, tallest);
+    tops.set(tab, y + tallest);
   }
   // Charts on the dashboard but not drawn by its layout: Superset draws them at the bottom (of the first tab), so does this.
+  let y = tops.get(undefined) ?? 0;
   let x = 0;
   for (const chart of charts.filter((c) => !placed.has(c.id))) {
     if (x + 4 > 12) {
@@ -257,7 +276,6 @@ function placedCharts(position: Position, ids: number[]): PlacedChart[] {
 
 /** A widget's own width: on a packed board the last one in a row is widened to the edge, and fw keeps what it was. */
 const ownWidth = (l: LayoutItem) => (l.fw !== undefined && l.fw < l.w ? l.fw : l.w);
-const readingOrder = (layout: LayoutItem[]) => [...layout].sort((a, b) => a.y - b.y || a.x - b.x);
 
 /**
  * Whether the only change is widgets swapping places (a drag, a move): no widget added, removed or
@@ -269,9 +287,15 @@ export function onlyMoved(before: BoardConfig, after: BoardConfig): boolean {
   const was = new Map(before.layout.map((l) => [l.i, l]));
   for (const l of after.layout) {
     const b = was.get(l.i);
-    if (!b || ownWidth(b) !== ownWidth(l) || b.h !== l.h) return false;
+    if (!b || ownWidth(b) !== ownWidth(l) || b.h !== l.h || b.tab !== l.tab) return false;
   }
-  const order = (c: BoardConfig) => readingOrder(c.layout).filter((l) => c.widgets[l.i]).map((l) => l.i).join(" ");
+  // Each side laid out as an edit lays it out (every tab's grid tidied), so charts sliding up into a gap, which every
+  // edit does and Superset's own rows never show, are not read as a move.
+  const order = (c: BoardConfig) =>
+    tabReadingOrder(perTab(c.layout, (grid) => compact(grid, c.grid.cols)), c.tabs)
+      .filter((l) => c.widgets[l.i])
+      .map((l) => `${l.tab ?? ""}/${l.i}`)
+      .join(" ");
   return order(before) !== order(after);
 }
 
@@ -280,6 +304,8 @@ export type PushOptions = {
   hints?: Record<string, PlacementHint>;
   /** "keep": a layout with tabs keeps its charts where they are rather than refusing a move (a restore). Default "refuse". */
   moves?: "refuse" | "keep";
+  /** Widgets the change's own edits moved (move_widget): on a layout with tabs each goes where the board now puts it. */
+  moved?: readonly string[];
   /** Told the layout once Superset has taken it. */
   written?: (position: Position) => void;
   log?: (s: string) => void;
@@ -307,7 +333,10 @@ export async function pushBoard(client: SupersetClient, before: BoardConfig, aft
   // The layout as Superset has it now: where removed widgets sat, and what is kept.
   const { dash, position: old } = await readDashboard(client, dashId);
   const nested = nestedLayout(old);
-  if (nested && o.moves !== "keep" && onlyMoved(before, after)) throw new Error(MOVE_REFUSAL);
+  const moved = new Set((o.moved ?? []).filter((w) => before.widgets[w] && after.widgets[w]));
+  if (nested && moved.size && hasColumns(old)) throw new Error(MOVE_REFUSAL);
+  // Places changed with no move of the assistant's to carry out (a whole layout saved): refused, as Superset would not show it.
+  if (nested && o.moves !== "keep" && !moved.size && onlyMoved(before, after)) throw new Error(hasColumns(old) ? MOVE_REFUSAL : DRAG_REFUSAL);
   // The last line: no chart on a protected tab is rewritten or deleted, whichever widget stands for it.
   const guarded = (await o.protectedTabs?.(before)) ?? [];
   const guardedCharts = guarded.length ? chartsOnTabs(old, guarded) : new Set<number>();
@@ -416,7 +445,7 @@ export async function pushBoard(client: SupersetClient, before: BoardConfig, aft
   // Then the dashboard: title, layout, and its chart list (Superset reads that from positions).
   // What the layout draws: the board, less charts of Superset's own that are gone from Superset.
   const drawn: BoardConfig = skippedGone.size ? { ...after, widgets: Object.fromEntries(Object.entries(after.widgets).filter(([w]) => !skippedGone.has(w))), layout: after.layout.filter((l) => !skippedGone.has(l.i)) } : after;
-  const position = nested ? patchedPosition(old, before, drawn, state, { dropped, restored, hints: o.hints ?? {}, known: new Set(Object.values(given.charts)), knownMarkdown: new Set(Object.values(given.markdown)) }) : gridPosition(old, drawn, state, restored);
+  const position = nested ? patchedPosition(old, before, drawn, state, { dropped, restored, hints: o.hints ?? {}, moved, known: new Set(Object.values(given.charts)), knownMarkdown: new Set(Object.values(given.markdown)) }) : gridPosition(old, drawn, state, restored);
   // Never a layout Superset can't draw. Problems it already had are left as they were.
   const had = new Set(layoutProblems(old));
   const wrong = [...layoutProblems(position).filter((p) => !had.has(p)), ...protectedProblems(old, position, guarded)];
@@ -581,6 +610,8 @@ type PatchInputs = {
   /** Widgets this change brings back, with where they were. */
   restored: Record<string, Removed>;
   hints: Record<string, PlacementHint>;
+  /** Widgets the change's own edits moved: taken out and placed again where the board puts them. */
+  moved?: ReadonlySet<string>;
   /** Chart ids and note components the state knew before this change (a state from before placements were kept). */
   known: Set<number>;
   knownMarkdown: Set<string>;
@@ -590,9 +621,12 @@ type PatchInputs = {
  * Tabs or columns: the layout is kept and changed in place. Removed widgets' components go (and
  * rows they leave empty); a resized widget's component takes its new size where it is (a row
  * then wider than 12 columns wraps); a widget Superset doesn't draw (new, restored, or under a
- * part ROOT_ID doesn't reach) is placed: where it was before it was removed; else after or below
- * the widget its edit named; else at the top or bottom of the tab the viewer had open; else where
- * Superset draws charts that have no place, the first top-level tab or the grid.
+ * part ROOT_ID doesn't reach) is placed: where it was before it was removed; else in the Superset
+ * row of the widget beside it on the board (so widgets the board lays out side by side stay side by
+ * side, rather than a row each); else after or below the widget its edit named; else at the top or
+ * bottom of the tab the viewer had open; else where Superset draws charts that have no place, the
+ * first top-level tab or the grid. A widget the change moved is taken out and placed the same way,
+ * between the widgets the board now puts before and after it when nothing is beside it.
  */
 export function patchedPosition(old: Position, before: BoardConfig, after: BoardConfig, state: DashboardState, o: PatchInputs): Position {
   const pos: Position = structuredClone(old);
@@ -633,11 +667,32 @@ export function patchedPosition(old: Position, before: BoardConfig, after: Board
   }
   for (const row of resized) if (componentAt(pos, row)?.type === "ROW") wrapRow(pos, row);
 
+  // Moved: out of where it was (and its row, when that is left empty), its component kept as it is.
+  const lifted = new Map<string, Component>();
+  for (const w of o.moved ?? []) {
+    const id = componentOf(w);
+    const c = componentAt(pos, id);
+    if (!id || !c || !reachable(pos).has(id)) continue;
+    lifted.set(w, structuredClone(c));
+    const row = parentMap(pos).get(id);
+    removeComponent(pos, id);
+    const r = componentAt(pos, row ?? undefined);
+    if (r?.type === "ROW" && r.children.length === 0) removeComponent(pos, r.id);
+  }
+
   // Placed: every widget Superset would not draw.
-  for (const l of readingOrder(after.layout)) {
+  const placedNow = new Set<string>();
+  for (const l of tabReadingOrder(after.layout, after.tabs)) {
     if (!after.widgets[l.i]) continue;
     const id = componentOf(l.i);
     if (id && reachable(pos).has(id)) continue;
+    const kept = lifted.get(l.i);
+    if (kept) {
+      const c: Component = { ...kept, meta: { ...(kept.meta ?? {}), width: Math.max(1, Math.min(COLUMNS, ownWidth(l))), ...(was.get(l.i)?.h !== l.h ? { height: toSupersetH(l.h) } : {}) } };
+      if (!besideOnBoard(pos, c, l, after, componentOf, placedNow)) betweenOnBoard(pos, c, l, after, componentOf);
+      placedNow.add(l.i);
+      continue;
+    }
     if (id && componentAt(pos, id)) removeComponent(pos, id);
     // Copies of its chart that Superset doesn't draw (under the grid top-level tabs left behind) go: it is placed where it is seen.
     const chartId = state.charts[l.i];
@@ -647,11 +702,61 @@ export function patchedPosition(old: Position, before: BoardConfig, after: Board
     const c = widgetComponent(l.i, after, state, old, [], { w: ownWidth(l), h: l.h }, back);
     if (!c) continue;
     if (c.id in pos) c.id = freshId(pos, c.id);
-    placeComponent(pos, c, back, o.hints[l.i], componentOf, l.tab);
+    if (back || !besideOnBoard(pos, c, l, after, componentOf, placedNow)) placeComponent(pos, c, back, o.hints[l.i], componentOf, l.tab);
     if (state.charts[l.i]) placements[l.i] = c.id;
+    placedNow.add(l.i);
   }
   if (isComponent(pos.HEADER_ID)) pos.HEADER_ID.meta = { ...(pos.HEADER_ID.meta ?? {}), text: after.title };
   return pos;
+}
+
+/**
+ * Into the Superset row of the widget beside it on the board, the nearest on its left (it goes after it), else on its
+ * right (before it), when that row has room; else a row of its own just after (or before) that one. On a board in tabs
+ * only a widget on the same tab is beside it; a widget on no tab (the host picks its tab) only joins another placed in
+ * this same change. False when nothing on the board is beside it.
+ */
+function besideOnBoard(pos: Position, c: Component, l: LayoutItem, after: BoardConfig, componentOf: (w: string) => string | undefined, placedNow: ReadonlySet<string>): boolean {
+  const drawn = reachable(pos);
+  const mates = after.layout.filter((o) => o.i !== l.i && after.widgets[o.i] && sameRow(o, l) && (l.tab !== undefined || placedNow.has(o.i)));
+  const left = mates.filter((o) => o.x < l.x).sort((a, b) => b.x - a.x)[0];
+  const right = mates.filter((o) => o.x > l.x).sort((a, b) => a.x - b.x)[0];
+  const width = Number(c.meta?.width ?? 4);
+  for (const [mate, side] of [[left, 1], [right, 0]] as const) {
+    const id = mate ? componentOf(mate.i) : undefined;
+    if (!id || !drawn.has(id)) continue;
+    const at = locate(pos, id);
+    if (!at) continue;
+    if (at.row && rowWidth(pos, at.row) + width <= COLUMNS) insertInRow(pos, at.row, c, at.index! + side);
+    else insertRow(pos, at.container, [c], at.blockIndex + side);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * A moved widget with nothing beside it: a row of its own right after the widget the board now puts before it on its
+ * tab (else right before the one it puts after it), preferring widgets directly on that tab to ones in a tab inside
+ * it; else at the end of its tab, or of the grid.
+ */
+function betweenOnBoard(pos: Position, c: Component, l: LayoutItem, after: BoardConfig, componentOf: (w: string) => string | undefined) {
+  const drawn = reachable(pos);
+  const order = tabReadingOrder(after.layout.filter((o) => o.tab === l.tab && after.widgets[o.i]), after.tabs);
+  const k = order.findIndex((o) => o.i === l.i);
+  const tab = l.tab && drawn.has(l.tab) && componentAt(pos, l.tab)?.type === "TAB" ? l.tab : undefined;
+  const where = (o: LayoutItem) => {
+    const id = componentOf(o.i);
+    return id && drawn.has(id) ? locate(pos, id) : null;
+  };
+  const pick = (candidates: LayoutItem[]) => {
+    const found = candidates.map(where).filter((at): at is NonNullable<ReturnType<typeof locate>> => !!at);
+    return found.find((at) => !tab || at.container === tab) ?? found[0];
+  };
+  const before = pick(order.slice(0, Math.max(0, k)).reverse());
+  if (before) return void insertRow(pos, before.container, [c], before.blockIndex + 1);
+  const next = pick(order.slice(k + 1));
+  if (next) return void insertRow(pos, next.container, [c], next.blockIndex);
+  insertRow(pos, tab ?? defaultContainer(pos) ?? "GRID_ID", [c]);
 }
 
 /** Puts a widget's component into the layout (see patchedPosition for the order of preference). */

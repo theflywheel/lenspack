@@ -6,7 +6,7 @@ import type { Pack } from "@lenspack/pack";
 import type { Binding } from "./catalogue";
 import { SupersetError, type SupersetClient } from "./client";
 import { type DashboardState, MOVE_REFUSAL, type PlacementHint, dashboardToBoard, pushBoard, readDashboard, unconnectedBoard } from "./dashboard";
-import { type Position, hasTabs, nestedLayout, tabsOf } from "./layout";
+import { type Position, componentAt, defaultContainer, hasColumns, hasTabs, openTab, tabDefs, tabsOf } from "./layout";
 import { diskProblem, writeWhole } from "@lenspack/serve";
 import { StartupConfigError, startupCause, transient } from "./startup";
 
@@ -104,6 +104,16 @@ export function supersetBoards(opts: SupersetBoardsOptions): SupersetBoards {
     hints.set(id, all);
     return all;
   };
+  // Widgets the chat moved, between the edit and its save (a staged turn saves later, as one): on a layout with tabs,
+  // pushBoard puts each where the board now has it. Kept as long as placement hints are.
+  const moves = new Map<string, Map<string, number>>();
+  const movesFor = (id: string) => {
+    const now = Date.now();
+    const all = moves.get(id) ?? new Map<string, number>();
+    for (const [w, at] of all) if (now - at > HINT_MS) all.delete(w);
+    moves.set(id, all);
+    return all;
+  };
 
   async function pullNow(id: string, force: boolean) {
     const dashId = opts.dashboards[id]!;
@@ -149,11 +159,15 @@ export function supersetBoards(opts: SupersetBoardsOptions): SupersetBoards {
       const before = (await inner.get(id))!;
       const result = await change();
       if (!result) return result;
+      // A restore keeps charts where they are: no move of the chat's is carried out with it.
+      const moving = movesFor(id);
+      const moved = o.moves === "keep" ? [] : [...moving.keys()];
+      moving.clear();
       try {
         const waiting = hintsFor(id);
         const owners = await opts.ownersOf?.(id);
         const { pack, binding } = await pairFor(id);
-        states[id] = await pushBoard(client, before.config, result.config, pack, binding, states[id]!, { hints: Object.fromEntries(waiting), moves: o.moves, written: (p) => positions.set(id, p), log: (s) => log(`${id}: ${s}`), ...(owners ? { owners } : {}), ...(opts.protectedTabs ? { protectedTabs: (b: BoardConfig) => opts.protectedTabs!(id, b) } : {}) });
+        states[id] = await pushBoard(client, before.config, result.config, pack, binding, states[id]!, { hints: Object.fromEntries(waiting), moves: o.moves, moved, written: (p) => positions.set(id, p), log: (s) => log(`${id}: ${s}`), ...(owners ? { owners } : {}), ...(opts.protectedTabs ? { protectedTabs: (b: BoardConfig) => opts.protectedTabs!(id, b) } : {}) });
         for (const w of Object.keys(result.config.widgets)) if (!before.config.widgets[w]) waiting.delete(w);
         save();
         lastCheck.set(id, Date.now());
@@ -165,15 +179,39 @@ export function supersetBoards(opts: SupersetBoardsOptions): SupersetBoards {
     });
   }
 
-  /** Refuses a move a layout with tabs or columns can't take yet; notes where each new widget was asked for. */
+  /** Refuses a move a layout with columns can't take yet; notes where each new widget was asked for, and what moved. */
   async function admit(id: string, ops: BoardOp[], view?: BoardView): Promise<string | null> {
     if (!bound(id)) return null;
     if (!positions.has(id)) await serial(id, () => pullNow(id, true)).catch(() => {});
     const pos = positions.get(id);
-    if (pos && nestedLayout(pos) && ops.some((op) => op.op === "move_widget")) return MOVE_REFUSAL;
+    if (pos && hasColumns(pos) && ops.some((op) => op.op === "move_widget")) return MOVE_REFUSAL;
     const waiting = hintsFor(id);
+    const moving = movesFor(id);
+    for (const op of ops) if (op.op === "move_widget") moving.set(op.id, Date.now());
     for (const op of ops) if (op.op === "add_widget") waiting.set(op.id, { place: op.placement?.place ?? "bottom", ...(view?.tabs?.length ? { tabs: view.tabs } : {}), at: Date.now() });
+    if (pos && hasTabs(pos)) nameTabs(pos, ops, view);
     return null;
+  }
+
+  /**
+   * A new widget that names no tab and follows no widget gets the tab Superset would put it on: the tab the viewer has
+   * open, else the first tab (when the dashboard's top is tabs). Named on the edit itself, before it is applied (here,
+   * or held in a staged turn), so the board places it in that tab's own grid and knows its tab from then on: a widget
+   * added later beside it, or a move next to it, finds it there. A tab the board can't carry stands for the nearest one
+   * around it that it can.
+   */
+  function nameTabs(pos: Position, ops: BoardOp[], view?: BoardView) {
+    const carried = new Set(tabDefs(pos).tabs.map((t) => t.id));
+    const first = defaultContainer(pos);
+    const open = openTab(pos, view?.tabs) ?? (first && first !== "GRID_ID" && componentAt(pos, first)?.type === "TAB" ? first : null);
+    if (!open) return;
+    const path = tabsOf(pos).find((t) => t.id === open)?.path ?? [];
+    const tab = [...path].reverse().find((t) => carried.has(t));
+    if (!tab) return;
+    for (const op of ops) {
+      if (op.op !== "add_widget" || op.placement?.tab !== undefined || /^(after|below):/.test(op.placement?.place ?? "")) continue;
+      op.placement = { ...(op.placement ?? {}), tab } as typeof op.placement;
+    }
   }
 
   return {

@@ -9,6 +9,26 @@ brought it.
 
 ## Not yet released
 
+### 8 December 2026
+
+- **Superset dashboards with tabs: charts side by side, moves, and no false "can't move" refusals.** Three fixes in
+  one, all on dashboards with tabs:
+  - Charts the assistant lays out side by side now share one Superset row, in order. Before, each new chart got a row
+    of its own, so four number tiles became a tower that resizing could not fix.
+  - The assistant can move a chart within its tab, or onto another tab. Protected tabs still refuse any change, and
+    dashboards with columns still refuse moves.
+  - An edit that moved nothing (a new tab, a resize elsewhere) is no longer refused with "can't move charts".
+    Tidying the board after every edit could change the reading order on a dashboard whose rows mix tall and short
+    charts, and the save took that for a move.
+
+  Under the hood, each tab is now a grid of its own for placing, making room and tidying. The board's rows on a
+  dashboard with tabs follow Superset's rows exactly: each widget is as tall as its row. A chart added without a
+  tab named is put on the tab Superset would choose (the viewer's open tab, else the first) when the edit is made, so
+  the board knows its tab from the start. A chart in a sub-tab whose
+  id the board can't carry now counts as on the nearest tab around it, so it is protected with that tab. The first
+  read of each dashboard after the upgrade may record one "changed in Superset" version, because the board's rows are
+  read the new way; nothing in Superset changes. Nothing to change to upgrade.
+
 ### 7 December 2026
 
 - **Share a board with people by name (standalone server).** A board's owner can share it with named people, with

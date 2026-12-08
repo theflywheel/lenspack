@@ -5,6 +5,39 @@ import { type LayoutItem, type Placement, WIDTHS } from "./schema";
 // items in place as well as returning their answer: applyOps calls them on its
 // own copy of the board. compact and pack return new items and leave theirs alone.
 
+// On a board laid out in tabs, each tab is a grid of its own: rows, room, gravity and packing
+// never reach across tabs (a widget on one tab is not beside, above or in the way of one on
+// another). Widgets on no tab are a grid too. A board without tabs is one grid, as always.
+
+/** The layout split into its grids, one per tab (and one for no tab), in the order each first appears. */
+export function tabGrids(layout: LayoutItem[]): LayoutItem[][] {
+  const grids = new Map<string | undefined, LayoutItem[]>();
+  for (const item of layout) {
+    const grid = grids.get(item.tab);
+    if (grid) grid.push(item);
+    else grids.set(item.tab, [item]);
+  }
+  return [...grids.values()];
+}
+
+/** `f` (compact, pack) applied to each tab's grid on its own, the results together. */
+export function perTab(layout: LayoutItem[], f: (grid: LayoutItem[]) => LayoutItem[]): LayoutItem[] {
+  return tabGrids(layout).flatMap(f);
+}
+
+/** Two widgets in the same row: the same tab, the same top. */
+export const sameRow = (a: LayoutItem, b: LayoutItem) => a.y === b.y && a.tab === b.tab;
+
+/**
+ * Reading order: tab by tab in the order the board lists its tabs (widgets on no tab first), then
+ * top to bottom, left to right within each.
+ */
+export function readingOrder(layout: LayoutItem[], tabs?: readonly { id: string }[]): LayoutItem[] {
+  const rank = new Map((tabs ?? []).map((t, k) => [t.id, k]));
+  const tabRank = (item: LayoutItem) => (item.tab === undefined ? -1 : (rank.get(item.tab) ?? rank.size));
+  return [...layout].sort((a, b) => tabRank(a) - tabRank(b) || (a.tab ?? "").localeCompare(b.tab ?? "") || a.y - b.y || a.x - b.x);
+}
+
 export function widthUnits(width: Placement["width"], cols: number) {
   const units = typeof width === "number" ? width : (WIDTHS[width] ?? 6);
   return Math.max(1, Math.min(cols, units));

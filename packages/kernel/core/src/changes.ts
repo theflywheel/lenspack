@@ -1,3 +1,4 @@
+import { readingOrder as order } from "./layout";
 import type { BoardConfig, LayoutItem } from "./schema";
 import type { BoardVersion } from "./store";
 
@@ -7,7 +8,8 @@ import type { BoardVersion } from "./store";
 // same thing in the chat panel.
 
 const title = (config: BoardConfig, id: string) => `“${config.widgets[id]?.title ?? id}”`;
-const readingOrder = (layout: LayoutItem[]) => [...layout].sort((a, b) => a.y - b.y || a.x - b.x).map((l) => l.i);
+// Tab by tab (each tab is a grid of its own), then top to bottom, left to right.
+const readingOrder = (layout: LayoutItem[], tabs?: readonly { id: string }[]) => order(layout, tabs).map((l) => l.i);
 
 /** The ids in `a` that are not in a longest common subsequence of `a` and `b`: what moved in reading order. */
 function outOfOrder(a: string[], b: string[]): Set<string> {
@@ -60,15 +62,16 @@ export function describeChanges(before: BoardConfig, after: BoardConfig): string
     added.length || removed.length
       ? new Set<string>()
       : outOfOrder(
-          readingOrder(after.layout).filter((i) => shared.has(i)),
-          readingOrder(before.layout).filter((i) => shared.has(i)),
+          readingOrder(after.layout, after.tabs).filter((i) => shared.has(i)),
+          readingOrder(before.layout, before.tabs).filter((i) => shared.has(i)),
         );
   for (const id of common) {
     const a = was.get(id)!;
     const b = now.get(id)!;
     const resized = a.w !== b.w || a.h !== b.h;
+    const otherTab = a.tab !== b.tab;
     // Only a reading-order change, or a sideways step within the same row, counts as a move.
-    const isMoved = moved.has(id) || (!added.length && !removed.length && a.y === b.y && a.x !== b.x && !resized);
+    const isMoved = otherTab || moved.has(id) || (!added.length && !removed.length && a.y === b.y && a.x !== b.x && !resized);
     const wa = before.widgets[id];
     const wb = after.widgets[id];
     if (wa && wb && wa.title !== wb.title) out.push(`renamed “${wa.title}” to “${wb.title}”`);
