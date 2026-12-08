@@ -11,6 +11,11 @@ brought it.
 
 ### 8 December 2026
 
+- **A widget made again with a removed one's id stays on its own tab (Superset, dashboards with tabs).** A new widget
+  reusing the id of one removed earlier was put back in the removed one's remembered row. Superset row ids are
+  reused, so that row could by then be on another tab, and a playground tile removed and added again could land on
+  someone else's tab. It now goes back there only when that row is on the tab it is added to; a restore is
+  unchanged. Nothing to change to upgrade.
 - **Superset dashboards with tabs: charts side by side, moves, and no false "can't move" refusals.** Three fixes in
   one, all on dashboards with tabs:
   - Charts the assistant lays out side by side now share one Superset row, in order. Before, each new chart got a row

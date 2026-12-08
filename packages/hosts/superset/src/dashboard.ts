@@ -5,7 +5,7 @@ import type { Binding } from "./catalogue";
 import type { SupersetClient } from "./client";
 import { type PlacedChart, filtersFromNative, nativeFiltersAfter } from "./filters";
 import { plainNote } from "./note";
-import { type Component, type Position, COLUMNS, componentAt, defaultContainer, freshId, hasColumns, hasTabs, insertInRow, insertRow, isComponent, layoutProblems, locate, nestedLayout, openTab, parentMap, reachable, removeComponent, rowWidth, tabDefs, wrapRow, writeTabs } from "./layout";
+import { type Component, type Position, COLUMNS, carriedTabOf, componentAt, defaultContainer, freshId, hasColumns, hasTabs, insertInRow, insertRow, isComponent, layoutProblems, locate, nestedLayout, openTab, parentMap, reachable, removeComponent, rowWidth, tabDefs, wrapRow, writeTabs } from "./layout";
 import { type LockKind, chartToWidget, queryContextOf, widgetToChart } from "./query";
 
 // A Superset dashboard is the board. Reading one: its charts become widgets
@@ -763,8 +763,12 @@ function betweenOnBoard(pos: Position, c: Component, l: LayoutItem, after: Board
 function placeComponent(pos: Position, c: Component, back: Removed | undefined, hint: PlacementHint | undefined, componentOf: (w: string) => string | undefined, tab?: string) {
   const width = Number(c.meta?.width ?? 4);
   const drawn = reachable(pos);
-  if (back?.row && drawn.has(back.row) && rowWidth(pos, back.row) + width <= COLUMNS) return insertInRow(pos, back.row, c, back.index);
-  if (back?.container && drawn.has(back.container)) return void insertRow(pos, back.container, [c], back.blockIndex);
+  // Where it was before it was removed, when that is still on the tab the board puts it on. A widget made again with a
+  // removed one's id on another tab (a playground's tile removed and added again) is not sent back there: row ids are
+  // reused, so the remembered row may now be a row of someone else's tab.
+  const onItsTab = (at: string) => !tab || carriedTabOf(pos, at) === tab;
+  if (back?.row && drawn.has(back.row) && onItsTab(back.row) && rowWidth(pos, back.row) + width <= COLUMNS) return insertInRow(pos, back.row, c, back.index);
+  if (back?.container && drawn.has(back.container) && onItsTab(back.container)) return void insertRow(pos, back.container, [c], back.blockIndex);
   // The tab the board puts it on, when that tab is drawn: after or below its anchor when that is on the same tab, else at its top or bottom.
   if (tab && drawn.has(tab) && componentAt(pos, tab)?.type === "TAB") {
     const m = /^(after|below):(.+)$/.exec(hint?.place ?? "");
