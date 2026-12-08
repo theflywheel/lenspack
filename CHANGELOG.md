@@ -22,7 +22,9 @@ brought it.
     charts, and the save took that for a move.
 
   Under the hood, each tab is now a grid of its own for placing, making room and tidying. The board's rows on a
-  dashboard with tabs follow Superset's rows exactly: each widget is as tall as its row. A chart in a sub-tab whose
+  dashboard with tabs follow Superset's rows exactly: each widget is as tall as its row. A chart added without a
+  tab named is put on the tab Superset would choose (the viewer's open tab, else the first) when the edit is made, so
+  the board knows its tab from the start. A chart in a sub-tab whose
   id the board can't carry now counts as on the nearest tab around it, so it is protected with that tab. The first
   read of each dashboard after the upgrade may record one "changed in Superset" version, because the board's rows are
   read the new way; nothing in Superset changes. Nothing to change to upgrade.

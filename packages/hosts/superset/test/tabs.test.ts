@@ -421,6 +421,28 @@ describe("moving a chart on a dashboard with tabs", () => {
   });
 });
 
+describe("a chart added with no tab named", () => {
+  it("is on the tab Superset puts it on from the start, so a chart beside it, or a move next to it, finds it there", async () => {
+    const b = await board(topLevel());
+    // No tab and no viewer's tab: the first tab. Then one after it, moved away and back.
+    expect(await b.patch([add("k1")])).toMatchObject({ ok: true });
+    expect((await b.config()).layout.find((l) => l.i === "k1")!.tab).toBe("TAB-ov");
+    expect(await b.patch([add("k2", "after:k1")])).toMatchObject({ ok: true });
+    const together = () => rowOf(b.pos(), chartComponent(b.pos(), 901).id)!.id === rowOf(b.pos(), chartComponent(b.pos(), 902).id)!.id;
+    expect(together()).toBe(true);
+    expect(await b.patch([{ op: "move_widget", id: "k2", placement: { place: "below:k1", width: "quarter" } }])).toMatchObject({ ok: true });
+    expect(together()).toBe(false);
+    expect(await b.patch([{ op: "move_widget", id: "k2", placement: { place: "after:k1", width: "quarter" } }])).toMatchObject({ ok: true });
+    expect(together()).toBe(true);
+    expect(where(b.pos(), 902)).toEqual(["TAB-ov"]);
+    // The viewer's tab, when the page says which.
+    expect(await b.patch([add("k3")], { tabs: ["TAB-ov", "TAB-trend"] })).toMatchObject({ ok: true });
+    expect((await b.config()).layout.find((l) => l.i === "k3")!.tab).toBe("TAB-trend");
+    expect(where(b.pos(), 903)).toEqual(["TAB-ov>TAB-trend"]);
+    expect(layoutProblems(b.pos())).toEqual([]);
+  });
+});
+
 describe("edits on a dashboard with tabs whose rows have gaps", () => {
   it("an edit elsewhere (a new tab) is saved: the grid tidying itself is not a move, and Superset's rows stay as they were", async () => {
     const b = await board(tall());

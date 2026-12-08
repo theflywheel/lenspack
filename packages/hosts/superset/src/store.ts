@@ -6,7 +6,7 @@ import type { Pack } from "@lenspack/pack";
 import type { Binding } from "./catalogue";
 import { SupersetError, type SupersetClient } from "./client";
 import { type DashboardState, MOVE_REFUSAL, type PlacementHint, dashboardToBoard, pushBoard, readDashboard, unconnectedBoard } from "./dashboard";
-import { type Position, hasColumns, hasTabs, tabsOf } from "./layout";
+import { type Position, componentAt, defaultContainer, hasColumns, hasTabs, openTab, tabDefs, tabsOf } from "./layout";
 import { diskProblem, writeWhole } from "@lenspack/serve";
 import { StartupConfigError, startupCause, transient } from "./startup";
 
@@ -189,7 +189,29 @@ export function supersetBoards(opts: SupersetBoardsOptions): SupersetBoards {
     const moving = movesFor(id);
     for (const op of ops) if (op.op === "move_widget") moving.set(op.id, Date.now());
     for (const op of ops) if (op.op === "add_widget") waiting.set(op.id, { place: op.placement?.place ?? "bottom", ...(view?.tabs?.length ? { tabs: view.tabs } : {}), at: Date.now() });
+    if (pos && hasTabs(pos)) nameTabs(pos, ops, view);
     return null;
+  }
+
+  /**
+   * A new widget that names no tab and follows no widget gets the tab Superset would put it on: the tab the viewer has
+   * open, else the first tab (when the dashboard's top is tabs). Named on the edit itself, before it is applied (here,
+   * or held in a staged turn), so the board places it in that tab's own grid and knows its tab from then on: a widget
+   * added later beside it, or a move next to it, finds it there. A tab the board can't carry stands for the nearest one
+   * around it that it can.
+   */
+  function nameTabs(pos: Position, ops: BoardOp[], view?: BoardView) {
+    const carried = new Set(tabDefs(pos).tabs.map((t) => t.id));
+    const first = defaultContainer(pos);
+    const open = openTab(pos, view?.tabs) ?? (first && first !== "GRID_ID" && componentAt(pos, first)?.type === "TAB" ? first : null);
+    if (!open) return;
+    const path = tabsOf(pos).find((t) => t.id === open)?.path ?? [];
+    const tab = [...path].reverse().find((t) => carried.has(t));
+    if (!tab) return;
+    for (const op of ops) {
+      if (op.op !== "add_widget" || op.placement?.tab !== undefined || /^(after|below):/.test(op.placement?.place ?? "")) continue;
+      op.placement = { ...(op.placement ?? {}), tab } as typeof op.placement;
+    }
   }
 
   return {
