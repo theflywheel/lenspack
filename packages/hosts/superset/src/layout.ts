@@ -297,6 +297,13 @@ export function layoutProblems(pos: Position): string[] {
   return out;
 }
 
+/** The tab a component is on as the board names tabs: the nearest tab around it (itself, for a tab) that the board can carry. */
+export function carriedTabOf(pos: Position, id: string): string | undefined {
+  const parent = parentMap(pos);
+  for (let at: string | null | undefined = id; at; at = parent.get(at)) if (componentAt(pos, at)?.type === "TAB" && BOARD_TAB_ID.test(at)) return at;
+  return undefined;
+}
+
 /** A tab id the board can carry (BoardConfig.tabs): Superset's own are TAB- and a short random id. */
 const BOARD_TAB_ID = /^TAB-[A-Za-z0-9_-]{1,60}$/;
 

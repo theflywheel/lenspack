@@ -443,6 +443,28 @@ describe("a chart added with no tab named", () => {
   });
 });
 
+describe("a widget made again with the id of one removed earlier", () => {
+  it("goes on the tab it is added to, never back into the removed one's old row on another tab", async () => {
+    const b = await board(topLevel());
+    expect(await b.patch([{ ...add("k1"), placement: { place: "bottom", width: "quarter", tab: "TAB-stock" } } as BoardOp])).toMatchObject({ ok: true });
+    expect(await b.patch([{ op: "remove_widget", id: "k1" }])).toMatchObject({ ok: true });
+    const stock = rowsIn(b.pos(), "TAB-stock");
+    expect(await b.patch([{ op: "add_tab", id: "TAB-lp-mine", title: "olu: playground" }])).toMatchObject({ ok: true });
+    expect(await b.patch([{ ...add("k1"), placement: { place: "bottom", width: "quarter", tab: "TAB-lp-mine" } } as BoardOp])).toMatchObject({ ok: true });
+    const pos = b.pos();
+    expect(rowsIn(pos, "TAB-stock")).toEqual(stock);
+    expect(rowsIn(pos, "TAB-lp-mine")).toHaveLength(1);
+    expect(layoutProblems(pos)).toEqual([]);
+  });
+
+  it("a restore still puts a removed chart back in its own row and place", async () => {
+    const b = await board(topLevel());
+    await b.patch([{ op: "remove_widget", id: "c102" }]);
+    await b.store.revertTo("b", 1);
+    expect(rowOf(b.pos(), chartComponent(b.pos(), 102).id)).toEqual({ id: "ROW-k", children: ["CHART-x101", "CHART-x102"] });
+  });
+});
+
 describe("edits on a dashboard with tabs whose rows have gaps", () => {
   it("an edit elsewhere (a new tab) is saved: the grid tidying itself is not a move, and Superset's rows stay as they were", async () => {
     const b = await board(tall());
