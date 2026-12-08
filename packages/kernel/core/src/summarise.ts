@@ -1,5 +1,6 @@
 import { describeCompute } from "./compute";
-import { type BoardConfig, type FilterClause, type Query, type TimeRange, WIDTHS } from "./schema";
+import { readingOrder, sameRow } from "./layout";
+import { type BoardConfig, type FilterClause, type LayoutItem, type Query, type TimeRange, WIDTHS } from "./schema";
 import { tabPath, widgetTab } from "./tabs";
 
 // A compact picture of the board rather than its JSON. The model works from
@@ -17,19 +18,21 @@ export function widthWords(w: number, cols = 12) {
 }
 
 export function summarise(config: BoardConfig) {
-  const rows = new Map<number, string[]>();
-  for (const item of [...config.layout].sort((a, b) => a.y - b.y || a.x - b.x)) {
+  // A row is a tab's own (each tab is a grid of its own): keyed by tab and top, in reading order.
+  const rows = new Map<string, string[]>();
+  for (const item of readingOrder(config.layout, config.tabs)) {
     const widget = config.widgets[item.i];
     if (!widget) continue;
     const kind = widget.kind === "chart" ? widget.chart : widget.kind;
     // A text tile's own words, briefly: it may stand in for a chart lenspack cannot draw, and
     // the model should be able to say what it is.
     const what = widget.kind === "text" ? (widget.body.trim() ? ` says “${excerpt(widget.body, 200)}”` : "") : ` ${describeQuery(widget.query)}`;
-    const line = rows.get(item.y) ?? [];
+    const key = `${item.tab ?? ""}\u0000${item.y}`;
+    const line = rows.get(key) ?? [];
     // On a board in tabs, each widget says its tab: the model and the reviewer can tell where an edit put it.
     const tab = widgetTab(config, item.i);
     line.push(`${item.i} (${kind}, ${widthWords(item.w, config.grid.cols)})${what} “${widget.title}”${tab ? ` ${tab}` : ""}`);
-    rows.set(item.y, line);
+    rows.set(key, line);
   }
   const layout = [...rows.entries()].map(([, line], i) => `  row ${i + 1}: ${line.join(" | ")}`).join("\n");
   return [
@@ -113,13 +116,15 @@ function withMore(query: { measure: string; measures?: string[] }) {
 export function layoutChanges(before: BoardConfig, after: BoardConfig, ops: { op: string; id?: string; width?: unknown; placement?: { width?: unknown } }[]) {
   const cols = after.grid.cols;
   const rows = (config: BoardConfig) => {
-    const ys = [...new Set(config.layout.map((item) => item.y))].sort((a, b) => a - b);
+    // Numbered as summarise() numbers them: tab by tab, top to bottom.
+    const key = (item: LayoutItem) => `${item.tab ?? ""}\u0000${item.y}`;
+    const keys = [...new Set(readingOrder(config.layout, config.tabs).map(key))];
     const at = new Map(config.layout.map((item) => [item.i, item]));
     const mates = (id: string) => {
       const item = at.get(id);
-      return item ? config.layout.filter((o) => o.y === item.y && o.i !== id).sort((p, q) => p.x - q.x).map((o) => o.i) : [];
+      return item ? config.layout.filter((o) => sameRow(o, item) && o.i !== id).sort((p, q) => p.x - q.x).map((o) => o.i) : [];
     };
-    return { at, mates, number: (id: string) => ys.indexOf(at.get(id)?.y ?? -1) + 1 };
+    return { at, mates, number: (id: string) => { const item = at.get(id); return item ? keys.indexOf(key(item)) + 1 : 0; } };
   };
   const was = rows(before);
   const now = rows(after);
@@ -162,9 +167,9 @@ export function layoutChanges(before: BoardConfig, after: BoardConfig, ops: { op
   const told = new Set<number>();
   for (const id of laidOut) {
     const item = now.at.get(id);
-    if (!item || told.has(item.y)) continue;
-    told.add(item.y);
-    const row = after.layout.filter((o) => o.y === item.y).sort((p, q) => p.x - q.x);
+    if (!item || told.has(now.number(id))) continue;
+    told.add(now.number(id));
+    const row = after.layout.filter((o) => sameRow(o, item)).sort((p, q) => p.x - q.x);
     if (row.length > 1 && row.reduce((sum, o) => sum + o.w, 0) === cols)
       notes.push(`row ${now.number(id)} (${row.map((o) => o.i).join(", ")}) is now full (${row.map((o) => o.w).join("+")}); no resize needed`);
   }

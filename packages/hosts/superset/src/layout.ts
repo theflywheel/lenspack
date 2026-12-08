@@ -50,6 +50,9 @@ export const reachable = (pos: Position) => new Set(parentMap(pos).keys());
 /** Whether the layout has tabs or columns, which a flat grid of rows cannot say. */
 export const nestedLayout = (pos: Position) => Object.values(pos).some((c) => isComponent(c) && (c.type === "TABS" || c.type === "TAB" || c.type === "COLUMN"));
 
+/** Whether the layout has columns: a chart in one has no row of the tab's own to move into. */
+export const hasColumns = (pos: Position) => Object.values(pos).some((c) => isComponent(c) && c.type === "COLUMN");
+
 /** Whether the layout has tabs. */
 export const hasTabs = (pos: Position) => Object.values(pos).some((c) => isComponent(c) && c.type === "TAB");
 
@@ -299,14 +302,20 @@ const BOARD_TAB_ID = /^TAB-[A-Za-z0-9_-]{1,60}$/;
 
 /**
  * The layout's tabs as the board carries them (each its own title and the tab it sits in), and the tab each chart or
- * note sits directly on. A tab whose id the board can't carry is left out, and what is on it counts as on no tab.
+ * note sits directly on. A tab whose id the board can't carry is left out, and what is on it counts as on the nearest
+ * tab around it that the board carries (else on no tab).
  */
 export function tabDefs(pos: Position): { tabs: { id: string; title: string; parent?: string }[]; of: Map<string, string> } {
   const tabs: { id: string; title: string; parent?: string }[] = [];
   const of = new Map<string, string>();
   for (const t of tabsOf(pos)) {
-    if (!BOARD_TAB_ID.test(t.id)) continue;
     const parent = [...t.path.slice(0, -1)].reverse().find((p) => BOARD_TAB_ID.test(p));
+    if (!BOARD_TAB_ID.test(t.id)) {
+      // A tab the board can't carry (ids a script made, such as "TABS-…-t0"): what is on it counts as on the
+      // nearest tab around it the board does carry, so a chart in a sub-tab of a protected tab is on that tab.
+      if (parent) for (const c of t.components) of.set(c, parent);
+      continue;
+    }
     tabs.push({ id: t.id, title: t.titles.at(-1)!, ...(parent ? { parent } : {}) });
     for (const c of t.components) of.set(c, t.id);
   }

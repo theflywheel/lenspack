@@ -314,18 +314,96 @@ describe("resizing and removing on a dashboard with tabs", () => {
   });
 });
 
+/**
+ * Two tabs. "Main": a tall chart (101) beside a short one (102), then a row of two (103, 104). On the board the short
+ * one leaves a gap under it, and tidying the grid slides 104 up into it: Superset's rows don't change for that.
+ * "Other": 105.
+ */
+function tall(): Position {
+  const pos: Position = {
+    DASHBOARD_VERSION_KEY: "v2",
+    ROOT_ID: { id: "ROOT_ID", type: "ROOT", children: ["TABS-top"] },
+    GRID_ID: { id: "GRID_ID", type: "GRID", children: [], parents: ["ROOT_ID"] },
+    HEADER_ID: { id: "HEADER_ID", type: "HEADER", children: [], meta: { text: "Tabs" } },
+    "TABS-top": { id: "TABS-top", type: "TABS", children: ["TAB-main", "TAB-other"], parents: P("ROOT_ID"), meta: {} },
+    "TAB-main": TAB("TAB-main", ["ROW-1", "ROW-2"], P("ROOT_ID", "TABS-top"), "Main"),
+    "ROW-1": ROW("ROW-1", ["CHART-x101", "CHART-x102"], P("ROOT_ID", "TABS-top", "TAB-main")),
+    "CHART-x101": CH("CHART-x101", 101, P("ROOT_ID", "TABS-top", "TAB-main", "ROW-1")),
+    "CHART-x102": CH("CHART-x102", 102, P("ROOT_ID", "TABS-top", "TAB-main", "ROW-1")),
+    "ROW-2": ROW("ROW-2", ["CHART-x103", "CHART-x104"], P("ROOT_ID", "TABS-top", "TAB-main")),
+    "CHART-x103": CH("CHART-x103", 103, P("ROOT_ID", "TABS-top", "TAB-main", "ROW-2")),
+    "CHART-x104": CH("CHART-x104", 104, P("ROOT_ID", "TABS-top", "TAB-main", "ROW-2")),
+    "TAB-other": TAB("TAB-other", ["ROW-3"], P("ROOT_ID", "TABS-top"), "Other"),
+    "ROW-3": ROW("ROW-3", ["CHART-x105"], P("ROOT_ID", "TABS-top", "TAB-other")),
+    "CHART-x105": CH("CHART-x105", 105, P("ROOT_ID", "TABS-top", "TAB-other", "ROW-3")),
+  };
+  (pos["CHART-x101"] as any).meta.height = 100;
+  return pos;
+}
+
+/** The charts in each row of a tab or grid, by chart id (a note by its component id). */
+const rowsIn = (pos: Position, container: string) =>
+  ((pos[container] as any).children as string[]).map((r) => ((pos[r] as any).children ?? [r]).map((c: string) => (pos[c] as any).meta?.chartId ?? c));
+
 describe("moving a chart on a dashboard with tabs", () => {
-  it("is refused plainly, before anything is written, held or not", async () => {
-    const b = await board(topLevel());
-    const r = await b.patch([{ op: "move_widget", id: "c105", placement: { place: "top", width: "half" } }]);
-    expect(r).toEqual({ ok: false, error: MOVE_REFUSAL });
-    const staged = stagedStore(b.store, "b");
-    expect(await staged.patch({ id: "b", ops: [{ op: "move_widget", id: "c105", placement: { place: "top", width: "half" } }], catalogue })).toEqual({ ok: false, error: MOVE_REFUSAL });
-    expect(b.puts).toEqual([]);
-    expect((await b.store.versions("b")).length).toBe(1);
+  it("moves it within its tab: to the top, below one, beside one; the other charts stay where they are", async () => {
+    const b = await board(tall());
+    expect(await b.patch([{ op: "move_widget", id: "c104", placement: { place: "top", width: "full" } }])).toMatchObject({ ok: true });
+    expect(rowsIn(b.pos(), "TAB-main")).toEqual([[104], [101, 102], [103]]);
+    expect(chartComponent(b.pos(), 104).meta.width).toBe(6); // a move keeps its width (the move tool resizes first when asked)
+    expect(await b.patch([{ op: "move_widget", id: "c103", placement: { place: "below:c104", width: "half" } }])).toMatchObject({ ok: true });
+    expect(rowsIn(b.pos(), "TAB-main")).toEqual([[104], [103], [101, 102]]);
+    expect(await b.patch([{ op: "move_widget", id: "c102", placement: { place: "after:c104", width: "half" } }])).toMatchObject({ ok: true });
+    const pos = b.pos();
+    expect(rowsIn(pos, "TAB-main")).toEqual([[104, 102], [103], [101]]);
+    // The other tab, and charts' own settings, as they were.
+    expect(rowsIn(pos, "TAB-other")).toEqual([[105]]);
+    expect(chartComponent(pos, 101).meta.height).toBe(100);
+    expect(layoutProblems(pos)).toEqual([]);
+    // Read back, the board has them where they were put.
+    await b.store.pull("b", true);
+    expect(rowsIn(b.pos(), "TAB-main")).toEqual([[104, 102], [103], [101]]);
   });
 
-  it("a layout saved with only places swapped (a drag) is refused too, and the board stays as Superset has it", async () => {
+  it("onto another tab, when asked", async () => {
+    const b = await board(tall());
+    expect((await b.patch([{ op: "move_widget", id: "c102", placement: { place: "after:c105", width: "half" } }])).ok).toBe(true);
+    const pos = b.pos();
+    expect(rowsIn(pos, "TAB-other")).toEqual([[105, 102]]);
+    expect(rowsIn(pos, "TAB-main")).toEqual([[101], [103, 104]]);
+    expect(layoutProblems(pos)).toEqual([]);
+  });
+
+  it("through a staged turn (the reviewer on), the move is carried out when the turn is saved", async () => {
+    const b = await board(tall());
+    const staged = stagedStore(b.store, "b");
+    expect((await staged.patch({ id: "b", ops: [{ op: "move_widget", id: "c104", placement: { place: "top", width: "full" } }], catalogue })).ok).toBe(true);
+    expect(b.puts).toEqual([]);
+    await staged.commit({ asOne: true });
+    expect(rowsIn(b.pos(), "TAB-main")).toEqual([[104], [101, 102], [103]]);
+  });
+
+  it("a protected tab: refused, and nothing is written", async () => {
+    const f = fake(tall());
+    const store = supersetBoards({ inner: memoryStore(), client: f.client, pack, binding, dashboards: { b: 7 }, stateFile: join(mkdtempSync(join(tmpdir(), "lp-tabs-")), "s.json"), protectedTabs: () => ["TAB-main"] });
+    await store.seed();
+    const r = await store.patch({ id: "b", ops: [{ op: "move_widget", id: "c104", placement: { place: "top", width: "full" } }], catalogue });
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("protected tab") });
+    expect(f.puts).toEqual([]);
+  });
+
+  it("a dashboard with columns: refused plainly, before anything is written", async () => {
+    const cols = tall();
+    (cols["TAB-other"] as any).children = ["COLUMN-1"];
+    cols["COLUMN-1"] = { id: "COLUMN-1", type: "COLUMN", children: ["ROW-3"], parents: P("ROOT_ID", "TABS-top", "TAB-other"), meta: { width: 6 } };
+    (cols["ROW-3"] as any).parents = P("ROOT_ID", "TABS-top", "TAB-other", "COLUMN-1");
+    (cols["CHART-x105"] as any).parents = P("ROOT_ID", "TABS-top", "TAB-other", "COLUMN-1", "ROW-3");
+    const b = await board(cols);
+    expect(await b.patch([{ op: "move_widget", id: "c104", placement: { place: "top", width: "full" } }])).toEqual({ ok: false, error: MOVE_REFUSAL });
+    expect(b.puts).toEqual([]);
+  });
+
+  it("a layout saved with only places swapped (a drag) is refused, and the board stays as Superset has it", async () => {
     const b = await board(topLevel());
     const c = await b.config();
     const swapped = { ...c, layout: c.layout.map((l) => (l.i === "c101" ? { ...l, x: 6 } : l.i === "c102" ? { ...l, x: 0 } : l)) };
@@ -335,11 +413,53 @@ describe("moving a chart on a dashboard with tabs", () => {
   });
 
   it("a dashboard without tabs still moves", async () => {
-    const flat: Position = { DASHBOARD_VERSION_KEY: "v2", ROOT_ID: { id: "ROOT_ID", type: "ROOT", children: ["GRID_ID"] }, GRID_ID: { id: "GRID_ID", type: "GRID", children: ["ROW-1", "ROW-2"], parents: ["ROOT_ID"] }, "ROW-1": ROW("ROW-1", ["CHART-x101"], P("ROOT_ID", "GRID_ID")), "CHART-x101": CH("CHART-x101", 101, P("ROOT_ID", "GRID_ID", "ROW-1"), 12), "ROW-2": ROW("ROW-2", ["CHART-x102"], P("ROOT_ID", "GRID_ID")), "CHART-x102": CH("CHART-x102", 102, P("ROOT_ID", "GRID_ID", "ROW-2"), 12) };
+    const flat: Position = { DASHBOARD_VERSION_KEY: "v2", ROOT_ID: { id: "ROOT_ID", type: "ROOT", children: ["GRID_ID"] }, GRID_ID: { id: "GRID_ID", type: "GRID", children: ["ROW-1", "ROW-2"], parents: ["ROOT_ID"] }, "ROW-1": ROW("ROW-1", ["CHART-x101"], P("ROOT_ID", "GRID_ID"), ), "CHART-x101": CH("CHART-x101", 101, P("ROOT_ID", "GRID_ID", "ROW-1"), 12), "ROW-2": ROW("ROW-2", ["CHART-x102"], P("ROOT_ID", "GRID_ID")), "CHART-x102": CH("CHART-x102", 102, P("ROOT_ID", "GRID_ID", "ROW-2"), 12) };
     const b = await board(flat);
     const r = await b.patch([{ op: "move_widget", id: "c102", placement: { place: "top", width: "full" } }]);
     expect(r.ok ? "ok" : (r as { error: string }).error).toBe("ok");
     expect((b.pos().GRID_ID as any).children.map((row: string) => (b.pos()[row] as any).children[0]).slice(0, 2)).toEqual(["CHART-x102", "CHART-x101"]);
+  });
+});
+
+describe("edits on a dashboard with tabs whose rows have gaps", () => {
+  it("an edit elsewhere (a new tab) is saved: the grid tidying itself is not a move, and Superset's rows stay as they were", async () => {
+    const b = await board(tall());
+    const rows = rowsIn(b.pos(), "TAB-main");
+    expect(await b.patch([{ op: "add_tab", id: "TAB-lp-mine", title: "olu: playground" }])).toMatchObject({ ok: true });
+    expect(rowsIn(b.pos(), "TAB-main")).toEqual(rows);
+    expect(await b.patch([{ op: "resize_widget", id: "c105", width: "third" }])).toMatchObject({ ok: true });
+    expect(rowsIn(b.pos(), "TAB-main")).toEqual(rows);
+    expect(layoutProblems(b.pos())).toEqual([]);
+  });
+});
+
+describe("charts the board lays out side by side on a tab", () => {
+  const tiles = (tab: string) => ["k1", "k2", "k3", "k4"].map((id) => ({ ...add(id), placement: { place: "bottom", width: "quarter", tab } }) as BoardOp);
+
+  it("four tiles added in one edit share one Superset row, in order, not a row each", async () => {
+    const b = await board(tall());
+    await b.patch([{ op: "add_tab", id: "TAB-lp-mine", title: "olu: playground" }]);
+    expect((await b.patch(tiles("TAB-lp-mine"))).ok).toBe(true);
+    const pos = b.pos();
+    expect(rowsIn(pos, "TAB-lp-mine")).toEqual([[901, 902, 903, 904]]);
+    expect(layoutProblems(pos)).toEqual([]);
+  });
+
+  it("added one edit at a time, likewise; a fifth goes under them", async () => {
+    const b = await board(tall());
+    await b.patch([{ op: "add_tab", id: "TAB-lp-mine", title: "olu: playground" }]);
+    for (const op of tiles("TAB-lp-mine")) expect((await b.patch([op])).ok).toBe(true);
+    expect((await b.patch([{ ...add("k5"), placement: { place: "bottom", width: "half", tab: "TAB-lp-mine" } } as BoardOp])).ok).toBe(true);
+    expect(rowsIn(b.pos(), "TAB-lp-mine")).toEqual([[901, 902, 903, 904], [905]]);
+  });
+
+  it("the tiles never join a row on another tab, whatever is at the bottom of the board", async () => {
+    const b = await board(tall());
+    // "Other" ends with a half-wide chart: room beside it, but on another tab.
+    expect((await b.patch(tiles("TAB-main"))).ok).toBe(true);
+    const pos = b.pos();
+    expect(rowsIn(pos, "TAB-other")).toEqual([[105]]);
+    expect(rowsIn(pos, "TAB-main").at(-1)).toEqual([901, 902, 903, 904]);
   });
 });
 
@@ -498,12 +618,15 @@ describe("the chat on a dashboard with tabs", () => {
     expect(where(b.pos(), 901)).toEqual(["TAB-stock"]);
   });
 
-  it("“move it to the top”: the tool says plainly it can't, and nothing is saved", async () => {
+  it("“put that chart under the trend”: moved, onto the trend's tab", async () => {
     const b = await board(topLevel());
-    const { prompts } = await chat(b, "superset-tabs-move", [tool("move_widget", { id: "c105", place: "top", width: "half" }), say("I can't move charts on this dashboard yet.")], "move the stock chart to the top");
-    expect(prompts[1]).toContain("can't move charts on it yet");
+    const { prompts } = await chat(b, "superset-tabs-move", [tool("move_widget", { id: "c101-2", place: "below:c104", width: "half" }), say("Moved.")], "put that chart under the trend");
+    expect(prompts[1]).not.toContain("can't move charts");
     expect(prompts[0]).toContain("Which tab the viewer is on is not known.");
-    expect(b.puts).toEqual([]);
+    const pos = b.pos();
+    expect(rowsIn(pos, "TAB-trend")).toEqual([[104], [101]]);
+    expect(rowsIn(pos, "TAB-stock")).toEqual([[105]]);
+    expect(layoutProblems(pos)).toEqual([]);
   });
 });
 

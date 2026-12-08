@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { Catalogue } from "./catalogue";
 import { checkWidget, filterProblem, nearest } from "./check";
-import { compact, defaultHeight, makeRoom, minWidth, pack, place, pushDown, roomInRow, widthUnits } from "./layout";
+import { compact, defaultHeight, makeRoom, minWidth, pack, perTab, place, pushDown, roomInRow, sameRow, widthUnits } from "./layout";
 import { type BoardConfig, type LayoutItem, type Problem, TAB_ID, boardConfigSchema, filterSchema, placementSchema, widgetSchema } from "./schema";
 import { NO_TABS_MESSAGE, tabAndInside, tabSiblings } from "./tabs";
 
@@ -70,7 +70,10 @@ export function applyOps(config: BoardConfig, ops: BoardOp[], catalogue: Catalog
   const added = new Set<string>();
   const sized = new Set<string>();
   let repack = false;
-  const rowOf = (item: LayoutItem) => draft.layout.filter((other) => other.y === item.y && other.i !== item.i).map((other) => other.i);
+  const rowOf = (item: LayoutItem) => draft.layout.filter((other) => sameRow(other, item) && other.i !== item.i).map((other) => other.i);
+  // On a board in tabs, each tab is its own grid (see tabGrids): placing, making room and pushing down see only it.
+  const onTab = (tab: string | undefined) => draft.layout.filter((entry) => entry.tab === tab);
+  const tabOf = (id: string | null | undefined) => (id ? draft.layout.find((entry) => entry.i === id)?.tab : undefined);
 
   for (const [index, op] of ops.entries()) {
     const fail = (error: string, hint?: string): ApplyResult => ({ ok: false, opIndex: index, error, hint });
@@ -85,16 +88,14 @@ export function applyOps(config: BoardConfig, ops: BoardOp[], catalogue: Catalog
         const placement = placementSchema.parse(op.placement ?? {});
         const w = widthUnits(placement.width, cols);
         const h = placement.height ?? defaultHeight(op.widget.kind === "chart" ? op.widget.chart : op.widget.kind);
-        const item = place(draft.layout, op.id, w, h, placement, cols, floors);
         // On a board in tabs: the tab asked for, else the tab of the widget it goes after or below.
+        let tab: string | undefined;
         if (placement.tab !== undefined) {
           if (!draft.tabs?.some((t) => t.id === placement.tab)) return fail(`No tab "${placement.tab}" on this board`, nearest(placement.tab, (draft.tabs ?? []).map((t) => t.id)) ?? undefined);
-          item.tab = placement.tab;
-        } else if (draft.tabs?.length) {
-          const anchor = /^(?:after|below):(.+)$/.exec(placement.place)?.[1];
-          const tab = anchor ? draft.layout.find((l) => l.i === anchor)?.tab : undefined;
-          if (tab) item.tab = tab;
-        }
+          tab = placement.tab;
+        } else if (draft.tabs?.length) tab = tabOf(/^(?:after|below):(.+)$/.exec(placement.place)?.[1]);
+        const item = place(onTab(tab), op.id, w, h, placement, cols, floors);
+        if (tab) item.tab = tab;
         draft.layout.push(item);
         touched.add(op.id);
         added.add(op.id);
@@ -138,26 +139,43 @@ export function applyOps(config: BoardConfig, ops: BoardOp[], catalogue: Catalog
         const anchor = anchorId ? draft.layout.find((entry) => entry.i === anchorId) : undefined;
         if (anchorId && !anchor && anchorId !== op.id)
           return fail(`No widget called "${anchorId}" to put "${op.id}" after`, nearest(anchorId, Object.keys(draft.widgets)) ?? undefined);
+        // On a board in tabs it stays on its tab, unless it is asked onto another or put after or below a widget on one.
+        let tab = item.tab;
+        if (placement.tab !== undefined) {
+          if (!draft.tabs?.some((t) => t.id === placement.tab)) return fail(`No tab "${placement.tab}" on this board`, nearest(placement.tab, (draft.tabs ?? []).map((t) => t.id)) ?? undefined);
+          tab = placement.tab;
+          const at = draft.layout.find((entry) => entry.i === placement.place.slice(placement.place.indexOf(":") + 1));
+          if (/^(?:after|below):/.test(placement.place) && at && at.tab !== tab) return fail(`"${at.i}" is on another tab than "${placement.tab}"`, `Put it after or below a widget on that tab, or at its "top" or "bottom"`);
+        } else if (/^(?:after|below):/.test(placement.place)) {
+          const at = draft.layout.find((entry) => entry.i === placement.place.slice(placement.place.indexOf(":") + 1));
+          if (at) tab = at.tab;
+        }
+        const grid = onTab(tab);
+        const onItsTab = (entry: LayoutItem) => {
+          if (tab === undefined) delete entry.tab;
+          else entry.tab = tab;
+          return entry;
+        };
         // A full-width widget cannot sit beside anything: "after" is then the row under the anchor's.
         if (anchor && width >= cols) {
-          draft.layout.push(place(draft.layout, op.id, width, item.h, { ...placement, place: `below:${anchor.i}` }, cols, floors));
+          draft.layout.push(onItsTab(place(grid, op.id, width, item.h, { ...placement, place: `below:${anchor.i}` }, cols, floors)));
           break;
         }
         if (anchor) {
           // Beside the anchor: in room its row has, else in room the row makes.
-          const beside = place(draft.layout, op.id, width, item.h, placement, cols, floors, true);
+          const beside = place(grid, op.id, width, item.h, placement, cols, floors, true);
           if (beside) {
-            draft.layout.push(beside);
+            draft.layout.push(onItsTab(beside));
             break;
           }
-          const room = makeRoom(draft.layout, op.id, width, item.h, anchor, cols, (id) => minWidth(draft.widgets[id]?.kind));
+          const room = makeRoom(grid, op.id, width, item.h, anchor, cols, (id) => minWidth(draft.widgets[id]?.kind));
           if ("error" in room) return fail(room.error, room.hint);
-          draft.layout.push(room.item);
+          draft.layout.push(onItsTab(room.item));
           // A taller newcomer covers the top of the next row: that row moves down under it.
-          pushDown(draft.layout, room.item);
+          pushDown(grid, room.item);
           break;
         }
-        draft.layout.push(place(draft.layout, op.id, width, item.h, placement, cols, floors));
+        draft.layout.push(onItsTab(place(grid, op.id, width, item.h, placement, cols, floors)));
         break;
       }
 
@@ -172,7 +190,7 @@ export function applyOps(config: BoardConfig, ops: BoardOp[], catalogue: Catalog
         if (!leaving) {
           // Wider than its row has room for: the row-mates narrow to make room, as for a move,
           // so the widget gets its width and nobody is pushed off the row.
-          const room = roomInRow(draft.layout, item, width, cols, (id) => minWidth(draft.widgets[id]?.kind));
+          const room = roomInRow(onTab(item.tab), item, width, cols, (id) => minWidth(draft.widgets[id]?.kind));
           if ("error" in room) return fail(room.error, room.hint);
         }
         item.w = width;
@@ -181,7 +199,7 @@ export function applyOps(config: BoardConfig, ops: BoardOp[], catalogue: Catalog
         sized.add(op.id);
         // A taller widget can cover the top of the next row, and gravity only moves things up,
         // so push whatever it now covers down below it (and whatever that covers, in turn).
-        pushDown(draft.layout, item);
+        pushDown(onTab(item.tab), item);
         break;
       }
 
@@ -265,21 +283,23 @@ export function applyOps(config: BoardConfig, ops: BoardOp[], catalogue: Catalog
   // Layout is normalised last: a widget wider than the grid, or one left
   // hanging past the bottom, is corrected rather than rejected; a packed
   // board also closes its gaps.
-  draft.layout = compact(draft.layout, cols, floors);
+  draft.layout = perTab(draft.layout, (grid) => compact(grid, cols, floors));
   if (draft.grid.fill)
-    draft.layout = pack(
-      draft.layout,
-      cols,
-      repack
-        ? undefined
-        : (row, last) => row.some((item) => touched.has(item.i)) && !sized.has(last.i) && (row.length === 1 || added.has(last.i) || last.fw !== undefined),
+    draft.layout = perTab(draft.layout, (grid) =>
+      pack(
+        grid,
+        cols,
+        repack
+          ? undefined
+          : (row, last) => row.some((item) => touched.has(item.i)) && !sized.has(last.i) && (row.length === 1 || added.has(last.i) || last.fw !== undefined),
+      ),
     );
 
   // A move that ends where it started is a failure, not a success: reporting "moved" for a
   // board that did not change is how a model tells the user it is done when it is not.
   for (const [id, { index, from }] of moved) {
     const to = draft.layout.find((entry) => entry.i === id);
-    if (to && to.x === from.x && to.y === from.y && to.w === from.w && to.h === from.h)
+    if (to && to.x === from.x && to.y === from.y && to.w === from.w && to.h === from.h && to.tab === from.tab)
       return {
         ok: false,
         opIndex: index,

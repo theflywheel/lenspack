@@ -4,6 +4,7 @@ import { checkQuery, nearest } from "../src/check";
 import { compact, pack } from "../src/layout";
 import { applyOps, opSchema, type BoardOp } from "../src/ops";
 import { boardConfigSchema, emptyBoard, migrateKeys, queryKeys, widgetSchema, type BoardConfig, type Query } from "../src/schema";
+import { summarise } from "../src/summarise";
 import { catalogue, packRef } from "./fixtures";
 
 // The validator is the trust boundary: if it passes, the board renders
@@ -761,5 +762,67 @@ describe("moving widgets", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error).toMatch(/changes nothing/);
+  });
+});
+
+describe("a board in tabs: each tab is a grid of its own", () => {
+  // Two tabs, each with a full row and a half-wide widget under it.
+  function tabbed(): BoardConfig {
+    const base = empty();
+    return {
+      ...base,
+      tabs: [{ id: "TAB-a", title: "A" }, { id: "TAB-b", title: "B" }],
+      widgets: { a1: kpi({ title: "a1" }), a2: kpi({ title: "a2" }), b1: kpi({ title: "b1" }), b2: kpi({ title: "b2" }) },
+      layout: [
+        { i: "a1", x: 0, y: 0, w: 12, h: 3, tab: "TAB-a" },
+        { i: "a2", x: 0, y: 3, w: 6, h: 3, tab: "TAB-a" },
+        { i: "b1", x: 0, y: 0, w: 12, h: 3, tab: "TAB-b" },
+        { i: "b2", x: 0, y: 3, w: 6, h: 3, tab: "TAB-b" },
+      ],
+    };
+  }
+  const at = (config: BoardConfig, id: string) => config.layout.find((l) => l.i === id)!;
+
+  it("a widget added on a tab lands in that tab's rows, beside its own widgets, never another tab's", () => {
+    const r = apply(tabbed(), ["n1", "n2"].map((id) => ({ op: "add_widget", id, widget: kpi({ title: id }), placement: { place: "bottom", width: "quarter", tab: "TAB-b" } })));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect([at(r.config, "n1"), at(r.config, "n2")].map(({ x, y, tab }) => ({ x, y, tab }))).toEqual([
+      { x: 6, y: 3, tab: "TAB-b" },
+      { x: 9, y: 3, tab: "TAB-b" },
+    ]);
+    // TAB-a as it was.
+    expect(r.config.layout.filter((l) => l.tab === "TAB-a")).toEqual(tabbed().layout.filter((l) => l.tab === "TAB-a"));
+  });
+
+  it("“top” on one tab moves only that tab's widgets down", () => {
+    const r = apply(tabbed(), [{ op: "add_widget", id: "n", widget: kpi(), placement: { place: "top", width: "full", tab: "TAB-a" } }]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(at(r.config, "n")).toMatchObject({ y: 0, tab: "TAB-a" });
+    expect(at(r.config, "a1").y).toBe(3);
+    expect(at(r.config, "b1").y).toBe(0);
+  });
+
+  it("the board summary keeps each tab's rows apart, tab by tab", () => {
+    const rows = summarise(tabbed()).split("\n").filter((l) => l.trim().startsWith("row "));
+    expect(rows.map((l) => l.trim().split(":")[0])).toEqual(["row 1", "row 2", "row 3", "row 4"]);
+    expect(rows[0]).toContain("a1");
+    expect(rows[0]).not.toContain("b1");
+    expect(rows[2]).toContain("b1");
+  });
+
+  it("a move stays on its tab unless sent to another; the tidy-up never pulls a widget across tabs", () => {
+    const r = apply(tabbed(), [{ op: "move_widget", id: "a2", placement: { place: "top", width: "half" } }]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(at(r.config, "a2")).toMatchObject({ y: 0, tab: "TAB-a" });
+    expect(at(r.config, "b1")).toMatchObject({ y: 0, tab: "TAB-b" });
+    const across = apply(tabbed(), [{ op: "move_widget", id: "a2", placement: { place: "after:b2", width: "half" } }]);
+    expect(across.ok).toBe(true);
+    if (!across.ok) return;
+    expect(at(across.config, "a2")).toMatchObject({ x: 6, y: 3, tab: "TAB-b" });
+    // Asked onto a tab, after a widget on another: said plainly.
+    expect(apply(tabbed(), [{ op: "move_widget", id: "a2", placement: { place: "after:b2", width: "half", tab: "TAB-a" } }])).toMatchObject({ ok: false, error: expect.stringContaining("another tab") });
   });
 });
