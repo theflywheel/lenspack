@@ -285,12 +285,26 @@ export function accessSuite(version: string) {
         expect(tabsOf(pos)["Visits total"]).toBe("TAB-overview>TAB-trend");
       });
 
-      it("refuses a move plainly and changes nothing", async () => {
-        const before = await layout();
-        const r = await ops([{ op: "move_widget", id: "visits_kpi", placement: { place: "top", width: "half" } }]);
-        expect(r.json).toMatchObject({ ok: false });
-        expect(r.json.error).toMatch(/can't move charts on it yet/);
-        expect(await layout()).toEqual(before);
+      it("moves a chart within its tab: to a row of its own, then back beside the other", async () => {
+        /** The row Superset draws a chart in, by its title. */
+        const rowOf = (pos: Position, title: string) => {
+          const chart = Object.values(pos).find((c: any) => c?.type === "CHART" && c.meta?.sliceName === title) as unknown as { id: string };
+          return (Object.values(pos).find((c: any) => c?.type === "ROW" && c.children.includes(chart.id)) as unknown as { id: string }).id;
+        };
+        const where = { "Stock total": "TAB-overview", "Visits total": "TAB-overview>TAB-trend", "Stock again": "TAB-overview" };
+        expect(rowOf(await layout(), "Stock again")).toBe(rowOf(await layout(), "Stock total"));
+        const away = await ops([{ op: "move_widget", id: "stock_kpi_2", placement: { place: "below:stock_kpi", width: "quarter" } }]);
+        expect(away.json, away.text).toMatchObject({ ok: true });
+        let pos = await layout();
+        expect(rowOf(pos, "Stock again")).not.toBe(rowOf(pos, "Stock total"));
+        expect(tabsOf(pos)).toEqual(where);
+        expect(layoutProblems(pos)).toEqual([]);
+        const back = await ops([{ op: "move_widget", id: "stock_kpi_2", placement: { place: "after:stock_kpi", width: "quarter" } }]);
+        expect(back.json, back.text).toMatchObject({ ok: true });
+        pos = await layout();
+        expect(rowOf(pos, "Stock again")).toBe(rowOf(pos, "Stock total"));
+        expect(tabsOf(pos)).toEqual(where);
+        expect(layoutProblems(pos)).toEqual([]);
       });
 
       it("a restore puts a removed chart back on its tab, at its size", async () => {
