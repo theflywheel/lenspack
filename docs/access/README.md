@@ -4,6 +4,9 @@ This page explains, from the top down, how Lenspack decides what a person may se
 Lenspack's own rules, then the engine that enforces both. It is for operators and security reviewers. The pages after
 it go into each layer.
 
+Inside Superset, every control is listed on one page:
+[What Lenspack enforces inside Superset](../hosts/superset/controls.md).
+
 ## Start with the host
 
 Lenspack never decides on its own who someone is or what they may see. **The host says who is asking and what it
@@ -38,8 +41,8 @@ goes through it: `lenspack serve` with any sign-in, the Superset host, and the i
 and does not.
 
 1. **The host says who the caller is and what it already allows.** The sign-in (or Superset, or an importer's API) gives
-   an identity: user, roles, tenant, and whatever the host limits itself: a row scope, keys or tables it keeps from
-   them, boards they may not open, capabilities it grants.
+   an identity: user, roles and tenant. It also carries whatever the host limits itself: a row scope, keys or tables
+   it keeps from them, boards they may not open, capabilities it grants.
 2. **Lenspack's rules only narrow it.** The rights by user and role add edit, maintain and usage rights. A pack's
    access rule adds its `scope` to the host's and the caller's, and its `hide` or `only` keys to the host's hidden
    keys.
@@ -66,7 +69,7 @@ Whenever Lenspack cannot tell, it shows less:
 ## What reaches the person
 
 A refusal says why in words for them. Data the host keeps from them reads "not available to you: your Superset
-access doesn't include it" (`ACCESS_HIDDEN`), not "not in the pack", and a person who may read nothing is told so
+access doesn't include it" (`ACCESS_HIDDEN`), not "not in the pack". A person who may read nothing is told so
 before any model is asked. A widget on a hidden key draws as "not available to you"; the rest of the board opens.
 
 ## Audit

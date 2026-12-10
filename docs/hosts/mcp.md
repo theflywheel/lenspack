@@ -4,7 +4,7 @@ This page describes `lenspack-mcp`, which gives Lenspack's board tools to any MC
 editor, an agent). It is for one person who wants a model to build boards over their own data.
 
 The `lenspack-mcp` command serves one pack and one board over stdio (the default) or streamable HTTP. The model reads
-and edits the board through the same tools the Lenspack chat uses, so every query goes through the pack: it cannot write
+and edits the board through the same tools the Lenspack chat uses, so every query goes through the pack. It cannot write
 SQL of its own unless you turn on `run_sql`.
 
 ```bash
@@ -68,7 +68,7 @@ connect with a read-only database role: the driver's guards are a second line, n
 
 Earlier versions kept boards inside the data database, in the tables `lenspack_boards` and `lenspack_board_versions`.
 When the store has no boards for the pack yet and those tables are there, `lenspack-mcp` copies that pack's boards
-across, with their whole history, and says so in one line when it starts. It only reads the old tables; it never changes
+across, with their whole history. It says so in one line when it starts. It only reads the old tables; it never changes
 them. Once you have checked the copied boards, you can drop the old tables yourself.
 
 ## HTTP

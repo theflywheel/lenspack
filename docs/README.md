@@ -1,14 +1,14 @@
 # Lenspack documentation
 
 Lenspack is an open-source assistant for dashboards. People ask questions and change dashboards in plain words,
-inside Apache Superset or Lenspack's own app, and every number comes from definitions your team reviewed, never from
+inside Apache Superset or Lenspack's own app. Every number comes from definitions your team reviewed, never from
 SQL a model wrote.
 
 *A dashboard is data, not code.*
 
 You describe your data once, in a **pack** your team reviews like code. The assistant can only name what the pack
-declares. Ask for something it does not declare, or something that would count rows twice, and you get a refusal
-with the reason and the nearest thing that would work, never a wrong number. See it on the
+declares. Ask for something it does not declare, or something that would count rows twice, and you get a refusal.
+It gives the reason and the nearest thing that would work, never a wrong number. See it on the
 [live demo](https://lenspack.proto.theflywheel.in).
 
 ## Start here
@@ -23,6 +23,7 @@ with the reason and the nearest thing that would work, never a wrong number. See
 | build boards into my own app | [React components](hosts/react.md) |
 | give an AI assistant (an MCP client) my data | [MCP server](hosts/mcp.md) |
 | explain how a model can query a database safely | [Letting a model query your database](architecture/safe-querying.md) |
+| explain how the chat changes a dashboard safely | [Letting a model change a dashboard](architecture/safe-editing.md) |
 | find out whether the answers can be trusted on my data | [Evaluating Lenspack](evals/README.md) |
 
 ## The core path
@@ -39,7 +40,7 @@ this order:
 7. [Boards and widgets](concepts/boards.md)
 8. [Choose a host](hosts/README.md)
 9. [Who sees what](access/README.md)
-10. [Letting a model query your database](architecture/safe-querying.md)
+10. [Letting a model query your database](architecture/safe-querying.md), and [Letting a model change a dashboard](architecture/safe-editing.md)
 11. [Evaluating Lenspack](evals/README.md)
 12. [Deploying](operating/deploying.md)
 
@@ -94,6 +95,7 @@ How the code is laid out and how a request moves through it.
 - [Architecture overview](architecture/README.md): kernel, sources and hosts.
 - [Letting a model query your database](architecture/safe-querying.md): the whole query side in one page, guard by
   guard.
+- [Letting a model change a dashboard](architecture/safe-editing.md): the edit side in one page: operations, checks, reviewer, undo.
 - [The kernel](architecture/kernel.md): core, pack, engine, agent and policy.
 - [The life of a query](architecture/life-of-a-query.md): from a query to rows, and every check on the way.
 - [The life of a turn](architecture/life-of-a-turn.md): from a question to a reply.
@@ -123,7 +125,8 @@ How the code is laid out and how a request moves through it.
 ### 6. Hosts
 
 - [Choose a host](hosts/README.md)
-- [Apache Superset](hosts/superset/README.md): [install](hosts/superset/install.md),
+- [Apache Superset](hosts/superset/README.md): [what it enforces](hosts/superset/controls.md),
+  [install](hosts/superset/install.md),
   [datasets and dashboards](hosts/superset/datasets-and-dashboards.md),
   [computed charts](hosts/superset/computed-charts.md), [several packs](hosts/superset/packs.md),
   [who is asking](hosts/superset/identity.md),

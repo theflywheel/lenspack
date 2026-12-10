@@ -1,14 +1,14 @@
 # Downloads
 
-This page explains how people download the data behind a widget, or behind a chat answer, as a CSV or Excel file:
-how to turn it on, who may use it, and what stops a file. It is for operators deciding whether to offer downloads.
+This page explains how people download the data behind a widget, or behind a chat answer, as a CSV or Excel file.
+It covers how to turn it on, who may use it, and what stops a file. It is for operators deciding whether to offer downloads.
 
 Downloads are off until the config turns them on. Once on, a person who may download sees:
 
 - a **download** button on each widget that shows data, which offers CSV or Excel (.xlsx) and exports the widget's
   data under the filters picked on the board;
 - **Download all rows: CSV · Excel** under each data call in a chat answer's
-  [How this was worked out](explain.md) line, which runs that call's query again in full, at the time it first ran,
+  [How this was worked out](explain.md) line. It runs that call's query again in full, at the time it first ran,
   so "the last 30 days" is the same 30 days.
 
 A file holds every row, not only the rows the widget or the answer showed, up to a limit the server sets.

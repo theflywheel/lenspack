@@ -6,7 +6,7 @@ it and your data. It is for security reviewers and anyone who has to sign off on
 For the same model told as a story, guard by guard, read
 [Letting a model query your database](safe-querying.md).
 
-The premise: **the model's outputs are data with a closed grammar, and everything with authority (table names, SQL
+The premise: **the model's outputs are data with a closed grammar. Everything with authority (table names, SQL
 fragments, tenancy, who someone is) comes from a file a person reviewed or from the host.**
 
 ## What the model can produce
@@ -21,8 +21,8 @@ Anything else is refused before it reaches a database.
 
 ## What a board can never contain
 
-- **URLs.** Widgets have no sources; the pack does. A link written in a note shows as its text: the board app
-  draws no links in notes, and on a Superset dashboard a note Lenspack writes is made plain before it is saved. (A
+- **URLs.** Widgets have no sources; the pack does. A link written in a note shows as its text. The board app
+  draws no links in notes. On a Superset dashboard, a note Lenspack writes is made plain before it is saved. (A
   markdown block someone writes in Superset itself is Superset's, and Superset draws it.)
 - **Markup.** A note's formatting (bold, lists) is built as page elements, never as HTML from the text.
 - **Colours.** A board names a scheme; the renderer maps it to CSS variables.
@@ -31,15 +31,26 @@ Anything else is refused before it reaches a database.
 
 ## The compiler's guarantees
 
-Every identifier comes from the pack; every value is a bound parameter; a declared tenant is present or the query does
-not compile; a `LIMIT` is always there; fan-out is refused. See [The life of a
+- Every identifier comes from the pack.
+- Every value is a bound parameter.
+- A declared tenant is present, or the query does not compile.
+- A `LIMIT` is always there.
+- Fan-out is refused.
+
+See [The life of a
 query](life-of-a-query.md#the-invariants).
 
 ## The driver's guarantees
 
-Every SQL source is opened through a driver, and the driver, not the SQL, enforces four things on every statement:
-read-only, exactly one statement, a time limit, and a row cap (a result over it is an error, not a shorter
-answer). How each database does it is in [SQL databases](../sources/sql.md#the-guards-belong-to-the-driver).
+Every SQL source is opened through a driver. The driver itself enforces four things on every statement, whatever the
+SQL says:
+
+- read-only;
+- exactly one statement;
+- a time limit;
+- a row cap. A result over it is an error, not a shorter answer.
+
+How each database does it is in [SQL databases](../sources/sql.md#the-guards-belong-to-the-driver).
 
 Use a read-only database role in production as well. The role is a second guard: if the driver's guards ever missed
 something, the database would still refuse to write. Seeding and the board store use a separate writer that is never
@@ -76,10 +87,13 @@ pack automatically must not be allowed to write fragments.
 
 ## Errors do not leak the deployment
 
-When a query fails, the model hears the reason, not the deployment's addresses: an unreachable source becomes "the
-data source is unreachable (connection refused)", a slow one "did not answer in time", and any other error keeps
-its wording with URLs, hosts, ports and IP addresses taken out. The raw error goes to the server log. Anything in a
-stored statement that looks like a credential is masked as well.
+When a query fails, the model hears the reason, not the deployment's addresses:
+
+- an unreachable source becomes "the data source is unreachable (connection refused)";
+- a slow one becomes "did not answer in time";
+- any other error keeps its wording, with URLs, hosts, ports and IP addresses taken out.
+
+The raw error goes to the server log. Anything in a stored statement that looks like a credential is masked as well.
 
 ## Reporting a vulnerability
 

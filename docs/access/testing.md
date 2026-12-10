@@ -4,8 +4,8 @@ This page describes the test suite that proves what each kind of user can see an
 run it. It is for security reviewers and contributors changing anything near access.
 
 The access suite starts real Superset 6.1 and 5.0, each with a Postgres database of sample data and Lenspack in front of
-it, and checks what each kind of user can see and change. It goes through Superset's own sign-in and its `/lenspack`
-route, the way a browser does. The chat runs on a stand-in model that calls exactly the tool it is told to, so the suite
+it. It then checks what each kind of user can see and change. It goes through Superset's own sign-in and its `/lenspack`
+route, the way a browser does. The chat runs on a stand-in model that calls exactly the tool it is told to. So the suite
 checks what the tools and routes let through, not what a model says. Nothing paid is called.
 
 ## Who is in it
@@ -52,8 +52,8 @@ were counted.
   - An admin can edit a dashboard they don't own.
   - With the `boardEdits` switch off, nobody can, admins included.
 - **Data.**
-  - A dataset the user may not read is missing from the catalogue, the chat's `list_metrics` and the entity list, and
-    every query on it is refused with "your Superset access doesn't include it". A measure that isn't in the pack keeps
+  - A dataset the user may not read is missing from the catalogue, the chat's `list_metrics` and the entity list.
+    Every query on it is refused with "your Superset access doesn't include it". A measure that isn't in the pack keeps
     the pack's own message.
   - RLS narrows chat queries, filter menus and board widgets to the exact rows expected for each user, and a user's own
     filter never widens them.
@@ -63,14 +63,14 @@ were counted.
   - While Lenspack can't reach Superset, a user it hasn't checked yet sees nothing. Once Superset is back, they see
     their data again.
 - **Dashboard roles.**
-  - On B, `lp_rbac` (no dataset access) gets B's stock data through the chat, the board and the filter menu: the same
-    rows Superset's own chart data API serves them for B's chart, with B's role's RLS applied. A filter of their own
+  - On B, `lp_rbac` (no dataset access) gets B's stock data through the chat, the board and the filter menu. These are
+    the same rows Superset's own chart data API serves them for B's chart, with B's role's RLS applied. A filter of their own
     never widens it.
   - Stock on C, visits on B, the list of everything they can ask about, and a compiled query outside a dashboard are all
     refused. Superset refuses B's chart asked for as if it were on C.
   - A saved answer `lp_rbac` gets on B is never given to an admin on B, to `lp_rbac` on C, or to a viewer on A.
-  - With `DASHBOARD_RBAC` off, B no longer opens for them, Superset refuses its chart data, and Lenspack shows none of
-    B's data even on a request signed as able to view B.
+  - With `DASHBOARD_RBAC` off, B no longer opens for them and Superset refuses its chart data. Lenspack shows none of
+    B's data, even on a request signed as able to view B.
   - A personal copy of B does not carry B's dashboard-role access: stock is refused on it.
 - **Personal dashboards and saved layouts.**
   - A viewer may create a personal dashboard, and copy one they can open.
@@ -86,20 +86,20 @@ were counted.
   - The suite leaves no personal dashboards behind.
 - **The open page after a chat edit.** In a headless browser on a dashboard, the chat panel removes a chart. The page
   stops drawing it without a reload. Then the browser drops the connection after the server has removed a second chart,
-  as a phone changing networks does: the panel says "Your change was made: removed …", the chart goes from the page all
+  as a phone changing networks does. The panel says "Your change was made: removed …". The chart goes from the page all
   the same, and the question is not sent again.
 - **Admin surfaces.** Under the default `admins` rule, settings, the admin panel, the audit log, cost per answer and
   usage are for Superset admins only. A dashboard owner gets 403, and so does Superset's own AI assistant page. So
   does `lp_lensadmin`: a role called "Lenspack admin" gives nothing until the rule names it.
 - **Lenspack's own admins rule.** The suite restarts Lenspack with `auth: { admins: ["Lenspack admin"] }`.
   - `lp_admin`, a Superset Admin without that role, gets 403 from the admin panel, the settings, the audit log, cost
-    per answer, usage, everyone's personal dashboards and every settings change, and Superset's own AI assistant page
-    refuses them. Their dashboards and data are unchanged.
+    per answer, usage, everyone's personal dashboards and every settings change. Superset's own AI assistant page
+    refuses them too. Their dashboards and data are unchanged.
   - `lp_lensadmin`, a Gamma user with that role, gets all of those (Superset's AI assistant page, which lists
     Superset's databases, stays a Superset Admin's). Their data stays exactly `lp_partial`'s: the same catalogue,
     `stock` refused, the same boards, no edit on dashboard A, and no deleting it.
 - **Lenspack switched on per person.** The suite restarts Lenspack again, with `auth: { users: ["Lenspack user"] }`.
-  - `lp_viewer`, without the role, is served an overlay script that draws nothing (no button), and every chat, board
+  - `lp_viewer`, without the role, is served an overlay script that draws nothing (no button). Every chat, board
     and data route, the personal dashboards' routes and binding answer 403 "isn't turned on for your account".
   - `lp_lensuser`, with the role, gets the real overlay, their board and correct chat answers, and still can't edit
     dashboard A.
@@ -117,9 +117,12 @@ were counted.
 - **Caching and saved answers.**
   - Two users with different RLS asking the same question, twice in a row, each get their own correct answer.
   - Five users with different access (all datasets, `visits` only, North only, North and East, their own team) ask the
-    same question. Nobody is answered from another's saved answer: not when the same question comes again within minutes
-    (sent as saved, no model), not when the saved queries run again on fresh data, and not when the question names
-    another region (the region swapped into the saved queries). Each answer has exactly that user's rows.
+    same question. Nobody is answered from another's saved answer in any of these cases:
+    - the same question comes again within minutes (sent as saved, no model);
+    - the saved queries run again on fresh data;
+    - the question names another region (the region swapped into the saved queries).
+
+    Each answer has exactly that user's rows.
 
 These cases check outcomes, not how Lenspack gets them. They keep holding when queries move to running as the user
 inside Superset. The `LIKE` case would then get stronger: Superset would apply the rule itself, so `lp_complex` would

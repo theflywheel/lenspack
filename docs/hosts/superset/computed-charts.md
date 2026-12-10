@@ -1,15 +1,15 @@
 # Computed charts in Superset
 
 This page explains how a widget with compute steps (a rolling average, a running total, a change, a summary per
-group) is saved as an ordinary Superset chart, when Lenspack refuses to save one, and where Superset's arithmetic
-differs from Lenspack's. It is for Superset admins and anyone comparing a chart with a chat answer. The steps
+group) is saved as an ordinary Superset chart. It also covers when Lenspack refuses to save one, and where Superset's
+arithmetic differs from Lenspack's. It is for Superset admins and anyone comparing a chart with a chat answer. The steps
 themselves are in [The compute step](../../features/compute.md).
 
 A widget is saved as an ordinary Superset chart, and Superset redraws it from its own controls. So
 a computed widget is saved with controls Superset already has, and Superset does the arithmetic itself.
 
-**A step over time on a series** is saved with the **advanced analytics** of Superset's line, bar and area charts,
-which Superset turns into its chart-data post-processing (pandas `rolling`, `cum` and `compare`):
+**A step over time on a series** is saved with the **advanced analytics** of Superset's line, bar and area charts.
+Superset turns these into its chart-data post-processing (pandas `rolling`, `cum` and `compare`):
 
 | step, on a series | Superset chart controls | Superset post-processing |
 |---|---|---|
@@ -21,8 +21,8 @@ Line, bar and area charts take all three; a KPI's big number with a trend line t
 a time range on the widget, as Superset's time comparison does.
 
 **A summary of each group's buckets** (a breakdown whose one step is `over_time`) is saved as Superset's **pivot
-table**: a row per group, a column per bucket at the grain, the measure in the cells, and the summary in each row's
-total. The pivot table's aggregation function computes that total from the row's cells, in the browser:
+table**. It has a row per group, a column per bucket at the grain, the measure in the cells, and the summary in each
+row's total. The pivot table's aggregation function computes that total from the row's cells, in the browser:
 
 | `over_time` | pivot table `aggregateFunction` |
 |---|---|
@@ -32,7 +32,7 @@ total. The pivot table's aggregation function computes that total from the row's
 | `max` | `Maximum` |
 | `sum` | `Sum` |
 
-The rows are sorted by their total (or by name, if the widget sorts by group), and the cells are shaded by value, so
+The rows are sorted by their total (or by name, if the widget sorts by group). The cells are shaded by value, so
 the table also reads as a heatmap of the groups over time. A table or a bar chart widget is saved this way.
 
 The pivot table has a cell only for a group and bucket that has records. So it summarises the buckets that have
@@ -44,20 +44,29 @@ summary is saved, when that 0 cannot change the answer:
 - for `max` of a count or a distinct count: a bucket with records counts at least 1, more than 0.
 
 Otherwise it is refused when the widget is added, with the nearest chart Superset keeps exactly. The average
-orders per day by country is one: a country's day with no orders is 0 for Lenspack and no cell for the pivot table,
-so Superset's average would be higher wherever a country had such a day. Superset keeps exactly the total per
+orders per day by country is one. A country's day with no orders is 0 for Lenspack and no cell for the pivot table.
+So Superset's average would be higher wherever a country had such a day. Superset keeps exactly the total per
 country with a column per day (`sum`), or the daily orders by country as a line chart.
 
-**Read back.** Lenspack reads these charts back as computed widgets, including ones made in Superset when the
-controls say exactly one of these steps: a time chart with one of the advanced analytics above, or a pivot table
-with one pack dimension as its rows, the time column at a grain as its columns, one saved metric, row totals on,
-and an aggregation function that agrees with Lenspack for that metric.
+**Read back.** Lenspack reads these charts back as computed widgets. That includes ones made in Superset when the
+controls say exactly one of these steps:
 
-**Refused**, with what to do instead: a summary whose pivot table total would differ (above), a summary with a step
-before it (an average day-on-day change per country: Superset keeps the change by country as a line chart), `last`
-(the pivot table's "Last" is the largest value, not the latest bucket), a summary as one number (ask it per group),
-a ratio of two metrics, and several steps on a series. The chat still answers all of these: through Superset, as
-through every source, the engine asks for the base rows and computes the steps itself.
+- a time chart with one of the advanced analytics above;
+- a pivot table with one pack dimension as its rows and the time column at a grain as its columns. It must have one
+  saved metric, row totals on, and an aggregation function that agrees with Lenspack for that metric.
+
+**Refused**, with what to do instead:
+
+- a summary whose pivot table total would differ (above);
+- a summary with a step before it, such as an average day-on-day change per country (Superset keeps the change by
+  country as a line chart);
+- `last` (the pivot table's "Last" is the largest value, not the latest bucket);
+- a summary as one number (ask it per group);
+- a ratio of two metrics;
+- several steps on a series.
+
+The chat still answers all of these. Through Superset, as through every source, the engine asks for the base rows and
+computes the steps itself.
 
 Superset's arithmetic differs from Lenspack's in a few other places, so a saved chart can differ from the chat's
 answer there:
@@ -72,7 +81,7 @@ answer there:
 - From a negative bucket, Superset divides the change by the value itself and Lenspack by its size. Counts and sums
   of quantities are rarely negative.
 - A group whose every cell is empty (a country with no orders in the window) is listed by Lenspack, with 0 or
-  no value, and left out of Superset's pivot table.
+  no value. Superset's pivot table leaves it out.
 
 ---
 

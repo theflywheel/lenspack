@@ -57,8 +57,8 @@ Ask the chat:
 - *"Revenue for the last 30 days, and how it compares with the 30 days before."* It answers with numbers. Open
   **How this was worked out** under the reply to see the measure, the SQL and the rows.
 - *"Put weekly orders under the totals, as a line."* The board gains a widget, as a new version.
-- *"Revenue by product category."* The assistant explains it cannot: revenue is counted per order, and an order
-  has many products, so splitting it by category would count orders more than once. It offers line revenue
+- *"Revenue by product category."* The assistant explains it cannot. Revenue is counted per order, and an order
+  has many products. So splitting it by category would count orders more than once. It offers line revenue
   instead. This refusal is the point: a number that silently multiplies is worse than no number. The assistant
   puts it in its own words; what the compiler told it was:
 

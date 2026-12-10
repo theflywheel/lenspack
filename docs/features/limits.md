@@ -23,8 +23,8 @@ can ask several questions in a row, but a script or a stuck page that keeps send
 ## What the person sees
 
 Over a limit, the question is refused **before the model is called and before any data is read**. The chat answers
-with HTTP `429`, a `Retry-After` header (in seconds), and a short message saying which limit was reached and when
-they can ask again, in the language of the chat (English, French, Hindi or Portuguese):
+with HTTP `429` and a `Retry-After` header (in seconds). It also sends a short message saying which limit was reached
+and when they can ask again, in the language of the chat (English, French, Hindi or Portuguese):
 
 > You have asked 5 questions in the last minute, the most allowed per person. You can ask again in 40 seconds.
 
@@ -83,9 +83,11 @@ limits per person: 200 questions a day (UTC), 60 an hour, 5 a minute; admins not
 
 ## Who reached a limit
 
-On the admin pages, the **Settings** tab has a **Question limits per person** card: everyone's limits, whether admins
-are held to them, other limits for named people, and a table of everyone counted today (UTC), with those at a limit
-or refused first and a **Reset** button for each.
+On the admin pages, the **Settings** tab has a **Question limits per person** card. It shows:
+
+- everyone's limits, and whether admins are held to them;
+- other limits for named people;
+- a table of everyone counted today (UTC), with those at a limit or refused first and a **Reset** button for each.
 
 `GET /_superset/limits` lists who is at a limit now or was refused today, with their counts for today and the last
 minute and hour. `?all=1` lists everyone counted today. `DELETE /_superset/limits?user=<name>` sets one person's

@@ -27,6 +27,7 @@ is for anyone who meets a term and wants its meaning fast.
 | **host policy** | `hostPolicy` in the Superset host: whether each person's Superset access narrows what Lenspack shows them (`superset`, the default) or not (`off`). [Access inside Superset](../access/superset.md) |
 | **kernel** | the packages every deployment uses: core, pack, policy, engine and agent. [The kernel](../architecture/kernel.md) |
 | **maintainer** | someone who may change a pack's own boards. [Rights](../access/rights.md) |
+| **join** | how two entities in a pack link (`orders.customer_id = customers.id`) and in which direction: many-to-one, one-to-one or one-to-many. Only the direction toward "one" is safe for grouping. [Entities and joins](../concepts/entities.md) |
 | **measure** | something to count or add up, such as `revenue`. [Measures and the compute step](../concepts/measures.md) |
 | **open question** | a question people asked that has two sane readings, kept for an admin to settle. [Definitions and open questions](../concepts/definitions.md) |
 | **overlay** | `overlay:` in `superset.yaml`: what a pack needs that Superset has no field for, such as instructions, hierarchies and example questions. [Datasets and dashboards](../hosts/superset/datasets-and-dashboards.md#the-overlay) |

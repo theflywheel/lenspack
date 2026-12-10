@@ -33,7 +33,7 @@ scope cannot narrow is refused rather than answered for everyone.
 
 - **Seeing**: which packs, keys, rows and boards a person may use.
 - **Changing**: who may edit a board, change the pack's own boards, or use the admin pages.
-- **Answering**: what "How this was worked out" may show a person (no SQL for someone with hidden keys), and whose
+- **Answering**: what "How this was worked out" may show a person (no SQL for someone with hidden keys). Also whose
   saved answers they may be given (only answers made under the same access).
 
 ## Where it lives

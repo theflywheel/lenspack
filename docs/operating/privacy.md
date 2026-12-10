@@ -20,7 +20,7 @@ out. The daily review sends the period's turns with users named u1, u2 and so on
 
 **Voice:** the audio clip goes to the transcription provider and is not kept by Lenspack.
 
-Choose a provider whose terms suit your data, and keep pack instructions, hints and examples free of real values:
+Choose a provider whose terms suit your data. Keep pack instructions, hints and examples free of real values:
 everyone who may open the pack sees them, and the model receives them on every turn.
 
 ## What Lenspack stores
@@ -33,7 +33,7 @@ everyone who may open the pack sees them, and the model receives them on every t
 | open questions and review runs | questions people asked, with readings; the daily review's report | admins | review runs: the last 90 |
 | boards and versions | who changed what, when | per board rights | as long as the board |
 
-Names on the usage board and in review reports are shown only to admins who also hold the usage right; others see the
+Names on the usage board and in review reports are shown only to admins who also hold the usage right. Others see the
 same figures with the user, question text and session hidden. The browser keeps each answer's "How this was worked
 out" beside the conversation in the tab; it is never sent back to the server.
 

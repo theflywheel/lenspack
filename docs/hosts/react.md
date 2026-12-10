@@ -4,7 +4,7 @@ This page shows how to draw Lenspack boards inside your own React app, and how t
 already use. It is for front-end developers.
 
 `@lenspack/react` is the renderer: a grid, the widgets, a filter bar and version history. It never reaches a
-database or a model: everything arrives through **host callbacks** you write, so it sits in front of a Next.js
+database or a model. Everything arrives through **host callbacks** you write. So it can sit in front of a Next.js
 route, an Express server, the Lenspack board API, or anything else.
 
 ## Draw a board
@@ -31,8 +31,8 @@ The host callbacks (`BoardHost`):
 | `loadVersions()`, `revertTo(version)` | no | the version history and restoring from it |
 
 A widget's data with an `error` shows the error in the widget, and the rest of the board still draws. Data with a
-`notice` (`{ text, action?: { label, href } }`) shows that text and link in place of the figure: it is for a widget
-the source can't answer right now, such as one that needs a field that is not collected, and comes from
+`notice` (`{ text, action?: { label, href } }`) shows that text and link in place of the figure. It is for a widget
+the source can't answer right now, such as one that needs a field that is not collected. It comes from
 `resolveBoard()` when the server passes `ctx.unavailable`.
 
 Leave out the write callbacks and the board is read-only. `useBoard()`, `useBoardOps()`, `useFilters()` and
@@ -77,8 +77,8 @@ every adapter through every chart kind. `lazyAdapter()` loads an adapter only wh
 
 ## Maps and heatmaps
 
-A map (a `points` query) is Lenspack's own `MapChart`, the same under every adapter: points in Web Mercator fitted to
-their extent, a legend, tooltips and the series colours, on a plain latitude and longitude grid. There is no basemap
+A map (a `points` query) is Lenspack's own `MapChart`, the same under every adapter. It draws points in Web Mercator
+fitted to their extent, a legend, tooltips and the series colours, on a plain latitude and longitude grid. There is no basemap
 by default. `<BoardProvider mapTiles={{ url: "https://tiles.example.org/{z}/{x}/{y}.png", attribution: "© …" }}>`
 puts XYZ raster tiles under the points; use a tile service whose terms allow it (not tile.openstreetmap.org for
 anything beyond light personal use).

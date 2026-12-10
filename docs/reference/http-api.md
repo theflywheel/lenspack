@@ -11,9 +11,9 @@ caller may not open answers `404`, the same as one that is not there.
 
 `GET /healthz` answers `{ "ok": true, … }` without sign-in, on `lenspack serve` and the Superset host (the demo has
 none). Use it for liveness checks. `GET /readyz` answers `200 { "ready": true }` when the server can answer requests,
-else `503 { "ready": false, "reason": "…" }` (the Superset host, while it is still starting: until it has reached
-Superset, read the datasets and dashboards and been given the identity key; the reason says which step it is on and
-when it tries again). Use it for readiness checks. While the Superset host is starting, every other route answers
+else `503 { "ready": false, "reason": "…" }`. The Superset host answers `503` while it is still starting: until it has
+reached Superset, read the datasets and dashboards and been given the identity key. The reason says which step it is
+on and when it tries again. Use it for readiness checks. While the Superset host is starting, every other route answers
 `503 { "error": "…", "code": "starting" }` with a `Retry-After` header.
 
 ## The board API
@@ -48,8 +48,8 @@ Selections from the filter bar travel as query parameters on the data routes. Ev
 right, except a chat turn: a read-only caller may still ask questions, and the chat's edit tools refuse. Who may edit
 which board is in [Rights](../access/rights.md#boards-have-owners).
 
-A chat turn takes the conversation (`messages`) and optional settings. `turnKey`, a key the client makes for each
-question (8 to 64 letters, digits, `-` or `_`), makes asking again safe: the same key again is answered from what the
+A chat turn takes the conversation (`messages`) and optional settings. `turnKey` makes asking again safe. It is a key
+the client makes for each question (8 to 64 letters, digits, `-` or `_`). The same key again is answered from what the
 first asking did, without a model call, and its edits are not made twice. Query parameters choose models for the turn:
 `?model=<provider>`, `?effort=<level>` (one of the levels `GET /api` lists for that model; another level answers
 `400`), `?review=off`, `?escalate=<provider>`. See [Chat models](../operating/models.md).
@@ -263,11 +263,16 @@ Inside Superset, the plugin adds routes to Superset itself, and the Lenspack ser
 | `POST /api/v1/lenspack/bootstrap` | the one-time step that makes Lenspack's own account (admins only) |
 | `/ai-assistant/` | the settings page, with its `chat`, `speech`, `speech-hold`, `language` and `features` forms |
 
-**On the Lenspack server**, below `publicPath`: the board API above (a dashboard is the board `superset-<id>`), the
-admin API under `/_superset`, `/_superset/bind?dashboard=<id>` (ties the chat to a dashboard Superset checked) and
-`/_superset/dashboards` (the dashboards this person may open), and the personal-dashboard and saved-layout routes
-under `/_superset/my` (listed in [Personal dashboards](../features/personal-dashboards.md#routes)). How identity is
-signed and checked is in [Who is asking](../hosts/superset/identity.md).
+**On the Lenspack server**, below `publicPath`:
+
+- the board API above (a dashboard is the board `superset-<id>`);
+- the admin API under `/_superset`;
+- `/_superset/bind?dashboard=<id>` (ties the chat to a dashboard Superset checked);
+- `/_superset/dashboards` (the dashboards this person may open);
+- the personal-dashboard and saved-layout routes under `/_superset/my` (listed in
+  [Personal dashboards](../features/personal-dashboards.md#routes)).
+
+How identity is signed and checked is in [Who is asking](../hosts/superset/identity.md).
 
 ## MCP over HTTP
 

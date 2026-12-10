@@ -46,7 +46,7 @@ The query's kind is the shape of the answer. A computed `breakdown` draws as bar
 as a line, a computed `value` as a single number.
 
 A KPI is one number. Over a `series` it shows the latest bucket, with the trend where the host draws one. A summary
-of the buckets (the average per day, the total over the weeks) is a `value` whose steps end with `over_time`, so it
+of the buckets (the average per day, the total over the weeks) is a `value` whose steps end with `over_time`. So it
 follows the rules below like any other computed number.
 
 Boards saved by older releases may carry an `aggregate` field on a KPI. It is read as a computed `value` when the
@@ -103,9 +103,9 @@ a closing `mean`, `sum`, `min`, `max`, `median` or `last`.
 These rules are the same on every source, and the answer says which ones applied (the `computed` text below).
 
 - **The window is the measure's own days.** A summary (`over_time`) runs from the first bucket where the measure has
-  a value to the last, in the pack's time zone. A bucket of 0 for a count or a sum is not a value here: rows that
-  are only of another measure (in a ratio, days with orders but no units) do not stretch the window, nor do days of 0 at
-  either end. The window is the same for every group, so each group is averaged over the same days. With a time
+  a value to the last, in the pack's time zone. A bucket of 0 for a count or a sum is not a value here. So rows
+  that are only of another measure (in a ratio, days with orders but no units) do not stretch the window. Nor do days
+  of 0 at either end. The window is the same for every group, so each group is averaged over the same days. With a time
   range, the window stays inside it; when no bucket in the range has a value, the window is the whole range. A
   series with a time range runs over the whole range; with none, over the measure's own buckets, like a summary.
 - **Never past now.** No window goes past the bucket holding the current time in the pack's time zone (today, for
@@ -114,12 +114,12 @@ These rules are the same on every source, and the answer says which ones applied
   count, a sum or a distinct count** (nothing happened). For anything else (an average, a percentile, a ratio) it
   **has no value** and is skipped.
 - **A ratio is taken wherever either measure has rows.** A group or bucket where the divisor has rows and the
-  numerator has none is 0 for a count or a sum (nothing happened), and has no value for anything else.
+  numerator has none is 0 for a count or a sum (nothing happened). It has no value for anything else.
 - **Zero or missing bases are skipped, never counted as 0 or as infinite.** A ratio whose divisor is 0 or missing has
   no value. A % change from 0 has no value. A change from or to a bucket with no value has no value.
-- **The first bucket changes from the bucket before it.** With a time range, the source is asked for one bucket
-  before the range too, so the window's first bucket has one to change from even at the start of the range; it is
-  read only for this change, and is not shown or counted. With no time range there is no bucket before the first,
+- **The first bucket changes from the bucket before it.** With a time range, the source is also asked for one
+  bucket before the range. So the window's first bucket has one to change from, even at the start of the range. That
+  extra bucket is read only for this change, and is not shown or counted. With no time range there is no bucket before the first,
   so the first bucket has no change.
 - **A rolling window is full or nothing.** The first `window - 1` buckets of the window are left out of the answer,
   and a window that contains a bucket with no value has no value.
@@ -127,8 +127,8 @@ These rules are the same on every source, and the answer says which ones applied
 - **A summary skips buckets with no value.** A group with none has no value and sorts last.
 - **Ratios and percentages are never added up.** `sum` over time, `rolling` sums and running totals are refused for
   a percentage, an average, a ratio, a % change, a rolling average or a running total. A distinct count is not
-  added up either (one key seen on two days would count twice), nor is a count or sum taken per key (users with 3+
-  sessions); use `mean`, or ask for it over the whole window without steps. The rule is checked when a widget is
+  added up either (one key seen on two days would count twice). Nor is a count or sum taken per key (users with 3+
+  sessions). Use `mean`, or ask for it over the whole window without steps. The rule is checked when a widget is
   added or changed, and again when it is run. The same rule decides which measures take a share or an Other row.
 - **Relative change** is `(this - before) / |before|`, as the previous-period comparison already computes it.
 
@@ -136,7 +136,7 @@ These rules are the same on every source, and the answer says which ones applied
 
 The source is asked for the base grain: the measure per group and time bucket, for every group (not a top few),
 at most 20,000 numbers. An answer that would be larger, or that the source says it cut, is refused with a way
-forward (a shorter time range, a coarser grain, a filter), never computed from part of the data. A split series
+forward: a shorter time range, a coarser grain, a filter. It is never computed from part of the data. A split series
 still shows its top 12 series, ranked by the measure's total.
 
 ## Not yet
@@ -160,8 +160,8 @@ computed: average day-on-day % change in revenue: a day with no records counts a
           2026-03-01 to 2026-03-20 (the first to the last day with revenue in the time range)
 ```
 
-The answer also carries the window itself, `window: { from, to, buckets, grain }` (the first and last bucket, named
-as the rows name them, and how many), so a reply can say "averaged over 20 days, 1 to 20 March".
+The answer also carries the window itself, `window: { from, to, buckets, grain }`: the first and last bucket, named
+as the rows name them, and how many. So a reply can say "averaged over 20 days, 1 to 20 March".
 
 The chart and table use the label; the agent's `query` tool returns `computed`, and `explain` starts with the rules
 (the window is known only once the source has answered).

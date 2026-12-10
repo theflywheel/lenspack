@@ -180,9 +180,9 @@ fixed.
 - `derived` is worked out from its operands' totals. Division by zero gives no value rather than an error. Operands
   on different entities are computed separately and combined per group, joined on a dimension they share (through
   `also`).
-- A `per` measure groups the rows the query reads (after its time window, filters, tenant and the entity's own
-  condition) by the key and by the answer's groups (a breakdown's groups, a series' buckets), then aggregates the one
-  value per key. A key with rows in two groups or two buckets counts in each, rows with no key are not counted, and
+- A `per` measure takes the rows the query reads, after its time window, filters, tenant and the entity's own
+  condition. It groups them by the key and by the answer's groups (a breakdown's groups, a series' buckets). Then it
+  aggregates the one value per key. A key with rows in two groups or two buckets counts in each, rows with no key are not counted, and
   `n` counts keys. A filter inside `per` narrows the rows behind each value, not the keys: a key with no matching rows
   counts 0 under `count`. `having` folds into the outer aggregate like a filter, so a group whose keys all fail it
   still shows, as 0 under `count`. A comparison with the previous period groups each period on its own.

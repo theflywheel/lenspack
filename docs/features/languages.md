@@ -11,21 +11,22 @@ this.
 ## The chat panel's languages
 
 The chat panel inside Superset has a language menu: **Auto**, **English**, **Français**, **हिन्दी** and
-**Português**, remembered per browser. The panel's own words (its button, menu and grip, the step lines under a
-question such as "Ran a query", status and error lines, and limit messages) and the suggested questions follow the pick.
+**Português**, remembered per browser. The panel's own words follow the pick: its button, menu and grip, the
+step lines under a question such as "Ran a query", status and error lines, and limit messages. So do the suggested
+questions.
 A tool the panel has no words for shows a neutral "Other step" in the panel's language, never its internal name.
 
 - **Auto** sends no language hint, and the reply follows the language of the person's latest message. When that
-  message's words make its language clear (English, French, Portuguese or Hindi), the assistant is told it by name, so
+  message's words make its language clear (English, French, Portuguese or Hindi), the assistant is told it by name. So
   a French question after English ones gets a French reply.
 - **A picked language** is the speech hint, the reply language and the panel's own words.
-- **Without a pick**, the panel follows Superset's language when one was chosen there (Superset's default,
-  English, does not count), else the default: the pack's own on a dashboard of a pack that sets one (see
+- **Without a pick**, the panel follows Superset's language when one was chosen there. Superset's default,
+  English, does not count. Otherwise it uses the default: the pack's own on a dashboard of a pack that sets one (see
   [A language per pack](#a-language-per-pack)), else the deployment's. A locale counts by its first two letters, so
   Superset's `pt` and `pt_BR` both give Portuguese.
-- **Portuguese** is written once for both sides of the Atlantic: the panel's words and the reply instruction aim at
-  Portuguese that reads naturally in Africa and Europe as well as in Brazil (noun forms where the two split their verb
-  forms, words both use). Write example questions the same way.
+- **Portuguese** is written once for both sides of the Atlantic. The panel's words and the reply instruction aim at
+  Portuguese that reads naturally in Africa and Europe as well as in Brazil. They use noun forms where the two split
+  their verb forms, and words both use. Write example questions the same way.
 
 The admin panel is in English and French.
 
@@ -50,13 +51,13 @@ earlier is ignored.
 ## Board and widget titles
 
 New board and widget titles are written in the board's language (`language.board`, English by default), whatever
-language the person speaks, so a board does not end up with titles in three languages. With
+language the person speaks. So a board does not end up with titles in three languages. With
 `language.titles: speaker`, titles follow the reply's language instead.
 
 ## A language per pack
 
 When one Superset serves several packs (see [Several packs](../hosts/superset/packs.md)), each pack can set its own
-`language: { default, board, titles }`, so a French pack and an English pack on the same Superset each start the chat
+`language: { default, board, titles }`. So a French pack and an English pack on the same Superset each start the chat
 and write new titles in their own language:
 
 ```yaml

@@ -75,9 +75,9 @@ Claude through Anthropic's Messages API (`@ai-sdk/anthropic`).
 - **Prompt caching** is on by default. The chat re-sends the same tools, the same long system prompt (the pack's
   catalogue, examples and rules) and a growing conversation on every step of every turn. The adapter puts cache
   breakpoints on the last tool definition, at the end of the stable part of the system prompt, and on the conversation's
-  tail in a tool loop, so later steps read those tokens from the cache at a tenth of the input price or less. The tools
-  and the stable system prompt are kept for an hour, so a question asked a while after the last one still reads them
-  from the cache; the tool loop's tail, which nothing reads after the turn, is kept for five minutes. Saved answers,
+  tail in a tool loop. Later steps then read those tokens from the cache at a tenth of the input price or less. The
+  tools and the stable system prompt are kept for an hour. So a question asked a while after the last one still reads
+  them from the cache. The tool loop's tail, which nothing reads after the turn, is kept for five minutes. Saved answers,
   which skip the model altogether for repeated questions, are described in [Saved
   answers](../features/saved-answers.md). The current board is the last part of the system prompt and sits after the
   stable breakpoint, so an edit that changes the board leaves the catalogue cached. The reviewer caches its fixed
@@ -96,7 +96,7 @@ Claude through Anthropic's Messages API (`@ai-sdk/anthropic`).
   take `low` to `max`; Sonnet 4.6 has no `xhigh`; `between_tools` thinking goes up to `high`. The effort a call ran at
   is recorded with it (`effort` in the usage file and in the turn's cost lines) and in the `chat-turn` audit line.
 - **Edited history.** On Claude 5.5-generation models a thinking block is valid only in the conversation that produced
-  it, and Lenspack's history is edited every turn: the board in the system prompt changes, and older turns fall out of
+  it. Lenspack's history is edited every turn: the board in the system prompt changes, and older turns fall out of
   the `historyTurns` window. The adapter asks the API to drop a stale block rather than refuse the request
   (`block_binding: drop_block`). With `thinking: "between_tools"`, which cannot do that, it leaves earlier thinking out
   of the history instead.
@@ -124,8 +124,8 @@ All of it is optional.
 LENSPACK_LLM_PROVIDERS='[{"name":"claude-sonnet-5-5","kind":"anthropic","model":"claude-sonnet-5-5","apiKeyFile":"/path/to/anthropic.key","pricing":{"input":2,"output":10,"cachedInput":0.2,"cacheWrite":2.5,"cacheWrite1h":4}}]'
 ```
 
-The `pricing` here is Sonnet 5.5's published rate (US$2 input, $10 output, $0.20 cache read, $2.50 five-minute cache
-write, $4 one-hour cache write, per million tokens) and could be left out: the adapter knows it. The startup probe shows
+The `pricing` here is Sonnet 5.5's published rate, per million tokens: US$2 input, $10 output, $0.20 cache read,
+$2.50 five-minute cache write and $4 one-hour cache write. It could be left out, because the adapter knows it. The startup probe shows
 in `GET /api` under `models`: `available: true` means the key and model work.
 
 ## Keys at a glance

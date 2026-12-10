@@ -36,17 +36,17 @@ type Grain = "hour" | "day" | "week" | "month" | "quarter" | "year";
 
 ### Options on breakdown, series and value
 
-- **`by`** splits a breakdown into one row per (group, `by`) pair, drawn as stacked or grouped bars, or a series into
-  at most 12 lines (the top ones by total; the rest are dropped, never lumped into "other", and on SQL sources the
-  answer's `notes` say how many). Split by `by`, a source returns at most 10,000 rows for a breakdown; past that the
-  answer is marked `truncated` and says the groups are ranked on part of the data.
+- **`by`** splits a breakdown into one row per (group, `by`) pair, drawn as stacked or grouped bars. It splits a
+  series into at most 12 lines, the top ones by total. The rest are dropped, never lumped into "other". On SQL sources
+  the answer's `notes` say how many. Split by `by`, a source returns at most 10,000 rows for a breakdown. Past that,
+  the answer is marked `truncated` and says the groups are ranked on part of the data.
 - **`measures`** adds up to 11 more measures over the same groups, drawn as extra table columns or lines. `measure`
   stays the one that is sorted and ranked.
 - **`compare: "previous_period"`** (breakdown and value) adds the previous period's value and the change. A value
   compare needs a `time` range and gets both numbers from one statement. A breakdown's groups are the current
   period's. Not on a cross-entity ratio (`NOT_SUPPORTED`).
-- **`share`** (breakdown) gives each group's value over the whole population's: for a measure that adds up (a count,
-  a sum, or a sum of those), or a distinct or per-key count, whose shares can sum past 1.
+- **`share`** (breakdown) gives each group's value over the whole population's. It works for a measure that adds up
+  (a count, a sum, or a sum of those). It also works for a distinct or per-key count, whose shares can sum past 1.
 - **`other`** (breakdown) adds one `"(other)"` row (`other: true`) for the rest of the population, for a measure that
   adds up only, and not with `by` or `measures`.
 - A source returns at most 20,000 rows for a series, latest buckets first. Past that the answer keeps its latest
@@ -73,16 +73,16 @@ Relative time is resolved against "now" when the query runs, so a saved board ke
   stretch of the previous span, in local days and time of day. For example, this month up to the 28th at noon is
   compared with last month up to the 28th at noon. The comparison never runs past the previous span's end, so the
   31st is compared with the whole of a shorter month.
-- Series buckets start at local midnight, local Monday and the local first of the month in the pack's `timeZone`,
-  and hour buckets at local hours (30-minute zones included); a bucket's label is its local date. SQLite and MySQL
+- Series buckets start at local midnight, local Monday and the local first of the month in the pack's `timeZone`.
+  Hour buckets start at local hours (30-minute zones included). A bucket's label is its local date. SQLite and MySQL
   bucket in UTC only, so a series in any other zone is refused there (`NOT_SUPPORTED`).
-- A time column of calendar dates (`time: { field: …, type: date }`) needs no zone: a day, week or month of dates is
-  the same in every zone, so its dates are bucketed as they are, on every source (SQLite, MySQL and Superset
+- A time column of calendar dates (`time: { field: …, type: date }`) needs no zone. A day, week or month of dates is
+  the same in every zone. So its dates are bucketed as they are, on every source (SQLite, MySQL and Superset
   included). A window is read as whole local days in the pack's `timeZone` and compared with the dates: a date is in
   it when its day starts in it. So `{ last: "7d" }` is today and the 6 days before, today being the date in the
-  pack's zone, and `{ period: "day" }` is that date. An exact `from`/`to` end at local midnight is that day; any
-  other end is read by the date written in it (an end written in UTC still names the day it says), and an end
-  partway through a day starts the next day.
+  pack's zone, and `{ period: "day" }` is that date. An exact `from`/`to` end at local midnight is that day. Any
+  other end is read by the date written in it: an end written in UTC still names the day it says. An end partway
+  through a day starts the next day.
 
 ## Filters
 
@@ -103,11 +103,11 @@ Up to 20 per query; a value list holds 1–100 values.
 | `subtree` | is a node of a dotted path or anything under it: `north.east` matches `north.east` and `north.east.coast`, not `north.eastern` |
 | `segment` | has the value as one whole segment of a `\|`-separated path: `NORTH\|EAST\|COAST` has segment `EAST`, not `EA` |
 
-A filter must narrow every operand of a cross-entity derived measure, or the query is refused (`NOT_SUPPORTED`,
-naming the operands that can be narrowed), when the board is edited as when it runs. The one exception is a
-reference value that only divides (a target or a capacity: `revenue / sales_target`, not a count of events over time)
-when no other divisor is narrowed by that filter: it stays whole ("this kind over the whole goal") and the answer's
-`notes` say so.
+A filter must narrow every operand of a cross-entity derived measure. Otherwise the query is refused
+(`NOT_SUPPORTED`, naming the operands that can be narrowed). This holds when the board is edited, as when it runs.
+The one exception is a reference value that only divides, such as a target or a capacity (`revenue / sales_target`,
+not a count of events over time). When no other divisor is narrowed by that filter, it stays whole ("this kind over
+the whole goal") and the answer's `notes` say so.
 
 How a board's filter bar and a person's row scope add their own filters is in [Filters](../concepts/filters.md).
 

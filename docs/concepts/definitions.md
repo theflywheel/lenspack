@@ -27,16 +27,16 @@ question. They never change the pack file itself.
 ## Open questions
 
 An **open question** is a kind of question with two or more readings and no sane default. Each entry keeps the
-question in general words, its readings (each with the query that computes it), the questions people actually
-asked, how often, and whether it is open, answered or dismissed.
+question in general words and its readings, each with the query that computes it. It also keeps the questions people
+actually asked, how often, and whether it is open, answered or dismissed.
 
 They come from the assistant during a chat, the reviewer, the daily review, or an admin by hand. When an admin
 answers one, the chosen reading becomes a definition, and the assistant stops asking.
 
 ## How they meet in the chat
 
-When a question can be read two ways that give different numbers, the assistant either asks (the readings appear
-as buttons) or answers with the most likely reading and says which one it used. Either way the question is logged
+When a question can be read two ways that give different numbers, the assistant either asks or answers with the most
+likely reading. When it asks, the readings appear as buttons. When it answers, it says which reading it used. Either way the question is logged
 for an admin. It never asks when the pack's rules or a definition already settle it.
 
 ---

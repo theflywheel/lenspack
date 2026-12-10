@@ -5,8 +5,13 @@ day's spend. It is for operators and whoever pays the model bill.
 
 ## Where the money goes
 
-Every chat turn that reaches a model costs money: the builder's rounds, the reviewer when the turn edited, a fix
-round when the reviewer found a problem, and a small-model call when a question is matched to a saved answer.
+Every chat turn that reaches a model costs money:
+
+- the builder's rounds;
+- the reviewer, when the turn edited;
+- a fix round, when the reviewer found a problem;
+- a small-model call, when a question is matched to a saved answer.
+
 Transcriptions cost per minute of audio. The daily review, when on, costs up to its cap per run. Lenspack spends less
 in three ways:
 
@@ -115,8 +120,8 @@ When today's metered spend reaches a cap, the chat answers **429** with a messag
 budget unless one is set.
 
 In Superset mode an admin can change both caps while the server runs, on the Settings tab or with
-`PUT /_superset/settings/budget` (`0` means no cap, `null` goes back to the config's); the next turn checks the new
-caps. See [What can change without a redeploy](../hosts/superset/runtime.md).
+`PUT /_superset/settings/budget`. There `0` means no cap and `null` goes back to the config's. The next turn checks
+the new caps. See [What can change without a redeploy](../hosts/superset/runtime.md).
 
 - **What counts:** only priced spend. At startup the server warns if a provider has no price, because its calls cannot
   count toward the budget.
@@ -135,8 +140,9 @@ adds tokens in and out and the cost per model.
 ## Prompt caching
 
 Separate from saved answers, the Anthropic adapter marks the parts of every call that do not change (the tools, the
-pack's catalogue and rules) for Anthropic's prompt cache. These are now kept for **one hour** instead of five minutes,
-so a question that comes in 20 minutes after the last one still reads them from the cache at a tenth of the input price.
+pack's catalogue and rules) for Anthropic's prompt cache. These are now kept for **one hour** instead of five minutes.
+So a question that comes in 20 minutes after the last one still reads them from the cache, at a tenth of the input
+price.
 Writing to the one-hour cache costs twice the input price (five-minute writes cost 1.25 times), so it pays for itself
 after about two reads. The part that grows during one turn (the conversation inside a tool loop) keeps the five-minute
 cache, since nothing reads it after the turn. `cacheTtl: "5m"` in the provider's `anthropic` settings goes back to five

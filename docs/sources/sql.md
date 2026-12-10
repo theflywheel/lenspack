@@ -18,9 +18,11 @@ sources:
   search:  { kind: elasticsearch, url: env:ES_URL }  # not a driver; see Elasticsearch
 ```
 
-Each SQL source also takes `timeoutMs` (the time limit for one query, 15 seconds by default), `maxRows` (the row cap;
-see [below](#the-guards-belong-to-the-driver)) and `cacheTtlMs` (keep each distinct query's rows this long and answer a
-repeat from memory; off by default).
+Each SQL source also takes:
+
+- `timeoutMs`: the time limit for one query, 15 seconds by default;
+- `maxRows`: the row cap (see [below](#the-guards-belong-to-the-driver));
+- `cacheTtlMs`: keep each distinct query's rows this long and answer a repeat from memory. Off by default.
 
 `kind:` may still be written next to a URL and must then agree with it. The older `{ kind: duckdb, path: … }` form still
 works.
@@ -114,7 +116,7 @@ is never replaced by something that would print a different number under the sam
   DECIMAL too; divide by a float literal (`/ 3.6e9`) when the digits matter.
 - **SQLite keeps time as ISO text.** Buckets are text in the same form and compare in the same order the instants do.
   Its `LIKE` and `lower()` fold ASCII case only.
-- **ClickHouse** is sent the settings that make it answer as the others do: an outer join's missing side is NULL
+- **ClickHouse** is sent the settings that make it answer as the others do. An outer join's missing side is NULL
   (`join_use_nulls`), an aggregate over no rows is NULL (`aggregate_functions_null_for_empty`), a cast keeps NULL
   (`cast_keep_nullable`), and times are UTC. Columns should be `Nullable` where the data has gaps. It has no correlated
   subqueries, so a fragment that uses one needs a `clickhouse:` entry.

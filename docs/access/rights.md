@@ -1,7 +1,7 @@
 # Rights: using, viewing, editing, maintaining, usage and admin
 
-This page lists what a signed-in person may *do*: use the assistant at all, read boards, make and change them,
-change the pack's own boards, read usage, and use the admin pages. It is for operators deciding who gets which right. What a person may *see* of
+This page lists what a signed-in person may *do*. That covers using the assistant at all, reading boards, making and
+changing them, changing the pack's own boards, reading usage, and using the admin pages. It is for operators deciding who gets which right. What a person may *see* of
 the data is in [Pack access rules](pack-rules.md) and [Row scope and tenancy](scope-and-tenancy.md).
 
 ## The rights
@@ -44,8 +44,8 @@ edit tools refuse, with a message the model passes on.
 ## Boards have owners
 
 - **A board someone makes is theirs.** Until they share it, nobody else sees it (404, as if it did not exist). They
-  share it with people by user name, with everyone signed in, or both; those it is shared with, in the same tenant,
-  may read it and save a copy, not change it. Only the owner is told who else it is shared with. See
+  share it with people by user name, with everyone signed in, or both. Those it is shared with, in the same tenant,
+  may read it and save a copy, but not change it. Only the owner is told who else it is shared with. See
   [Sharing a board](#sharing-a-board).
 - **The pack's own boards**, from its board files, have no owner: everyone who may open the pack reads them, and only
   a maintainer changes them. A changed board file lands as a new version at the next start, so an edit made in the
@@ -57,8 +57,8 @@ edit tools refuse, with a message the model passes on.
 ## Sharing a board
 
 A board someone makes is theirs, and nobody else sees it until they share it. Its owner shares it with people by user
-name, with everyone signed in, or both. Everyone is off until the owner turns it on. Sharing gives view only: those
-it is shared with read the board and may save a copy (if they have the editor right); only the owner changes, shares
+name, with everyone signed in, or both. Everyone is off until the owner turns it on. Sharing gives view only. Those
+it is shared with read the board and may save a copy (if they have the editor right). Only the owner changes, shares
 or deletes it. Sharing stays within the tenant the board was made in: the same name in another tenant does not see
 it. A board the host keeps from someone (in Superset, a dashboard they may not open) stays hidden from them, however
 it is shared.
@@ -72,15 +72,16 @@ it is shared.
   `everyone` and `people`. Anyone else gets `everyone` (shared with everyone, or with them by name) and `owner`,
   never the other names. The board app lists such boards under **Shared with you**, and says which way each reached
   them.
-- `GET /api/_people` lists names to share with, for editors only (403 for anyone else): people who have used a pack
-  the caller can open, and owners of boards there, in the caller's tenant, one entry per name whatever its case.
+- `GET /api/_people` lists names to share with, for editors only (403 for anyone else). It lists people who have used
+  a pack the caller can open, and owners of boards there, in the caller's tenant. There is one entry per name, whatever
+  its case.
   Lenspack has no user directory, so any other name may be typed too. Under `password` there is one user, so the list
   is empty and sharing with everyone is what remains.
 - The board store keeps the names beside the board, not in its versions. In a database, `lenspack_boards.people`
   holds them (JSON); the `shared` column is the everyone flag. A store from an earlier release gets the column at
   start, and a board shared then stays shared with everyone.
-- The names to offer are kept in the board store too, so they outlast a restart: user names only, per pack and
-  tenant, in `lenspack_users` in a database (made at start). An earlier release ignores that table.
+- The names to offer are kept in the board store too, so they outlast a restart. It keeps user names only, per pack
+  and tenant, in `lenspack_users` in a database (made at start). An earlier release ignores that table.
 
 ## Admin
 
@@ -101,20 +102,22 @@ Being an admin opens the admin pages and nothing else. It does not let anyone re
 change more boards: those still follow the sign-in, the host and the pack rules.
 
 A dashboard's edit right never makes someone an admin. Names on the usage board and in review reports are shown only
-to admins who also hold the usage right; others see the same figures with the user, the question text and the
+to admins who also hold the usage right. Others see the same figures with the user, the question text and the
 session hidden. Every refusal is written to the audit log.
 
 ## Who may use the assistant
 
-`users` switches the assistant on per person. Left out, everyone signed in may use it, as before. Set, only people
-the rule names, and every admin, may: anyone else gets a plain refusal ("The assistant isn't turned on for your
+`users` switches the assistant on per person. Left out, everyone signed in may use it, as before. When it is set, only people
+the rule names, and every admin, may use it. Anyone else gets a plain refusal ("The assistant isn't turned on for your
 account") from every board, data and chat route. Inside Superset they also see no **Ask** button, and a Superset admin
 turns it on for someone by giving them the role in Settings → List Users. See [Who is asking: who may use the
 assistant](../hosts/superset/identity.md#who-may-use-the-assistant).
 
 **Upgrading:** the keys are `auth.admins` and `auth.users`, in `lenspack.yaml` and in `superset.yaml`. Leaving them
-out keeps today's behaviour: admins are anyone with a role named `admin` under `lenspack serve`, Superset's `Admin`
-role under Superset, and the built-in `admin` under `password` always; and everyone signed in may use the assistant.
+out keeps today's behaviour:
+- admins are anyone with a role named `admin` under `lenspack serve`, Superset's `Admin` role under Superset, and
+  always the built-in `admin` under `password`;
+- everyone signed in may use the assistant.
 
 ## Editing inside Superset
 

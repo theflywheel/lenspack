@@ -4,8 +4,8 @@ This page says what Lenspack records about how its chat is used, why, and how to
 for admins. The record fields are in [Telemetry records](../reference/telemetry-records.md), and what it means for
 privacy (kept recordings included) is in [Privacy and data handling](../operating/privacy.md#telemetry).
 
-Lenspack keeps a short record of how its chat is used, so that a deployment can see who uses it, for what, how well
-it answers, how fast and at what cost.
+Lenspack keeps a short record of how its chat is used. With it, a deployment can see who uses the chat, for what, how
+well it answers, how fast and at what cost.
 
 In short:
 
@@ -14,7 +14,8 @@ In short:
   One record per event a client reports: a thumbs up or down, an answer left before it finished, a chart exported, and
   so on.
 - **Metrics are worked out, not stored.** Active users, cost per question, answer rate and the rest are figures on a
-  board, worked out from the records when someone opens the Telemetry tab, by the same engine as every other board.
+  board. They are worked out from the records when someone opens the Telemetry tab, by the same engine as every other
+  board.
   See [What it tells you](#what-it-tells-you).
 - **Every field has a switch.** The switches are on the facts themselves (the user name, the cost, the answer time, the
   words of a question), grouped in plain categories. There is one switch for telemetry as a whole. See
@@ -56,8 +57,8 @@ telemetry:
 ## The switchboard
 
 The Telemetry tab of the admin panel has two views. **What's recorded** lists the fields a record can carry, as a
-table: one row per field, grouped in categories, each row with its switch, its status, how many records from the
-last 7 days carry it, and which figures on the board use it. That count is of records, not the value of a metric.
+table with one row per field, grouped in categories. Each row shows the field's switch, its status, how many records
+from the last 7 days carry it, and which figures on the board use it. That count is of records, not the value of a metric.
 The same list is the configuration:
 
 - **Telemetry as a whole** is the `telemetry` feature switch (`features:` in the config, `LENSPACK_FEATURES`, the
@@ -131,8 +132,8 @@ setting that owns it.
 
 - **Kept by another feature**: the daily review's runs and proposals, and open questions. Their own feature's switch
   turns them on and off.
-- **Owned by a feature that is off**: saved answers follow the `cache` switch, quick replies the `clarify` switch, own
-  dashboards the `personalDashboards` switch, and the voice fields the `voice` switch (and a speech key).
+- **Owned by a feature that is off**: each follows its feature's switch. Saved answers follow `cache`, quick replies
+  `clarify`, own dashboards `personalDashboards`, and the voice fields `voice` (and a speech key).
 - **Waiting for configuration**: the campaign and country tags until `context:` maps one of them, and exports and
   shares in Superset outside Superset.
 
@@ -155,15 +156,15 @@ records name nobody, and figures that count people say they need it.
 
 ## What it tells you
 
-The tab's second view is a board: the same board, renderer and chat as the usage board on the Overview tab, over the
-same [usage pack](admin-panel.md#usage-is-a-board), with its default in `packs/usage/boards/telemetry.json`. The board has one section per question a deployment is
+The tab's second view is a board. It uses the same board, renderer and chat as the usage board on the Overview tab,
+over the same [usage pack](admin-panel.md#usage-is-a-board). Its default is in `packs/usage/boards/telemetry.json`. The board has one section per question a deployment is
 judged on: users; volume and cost; quality; what people ask; speed; voice and language; trust and reuse; device and
 network. Each figure is worked out from the records when the tab opens, for example "14" active users, "$0.0045" per
 question or "84%" of questions answered. Nothing here is stored.
 
 The pack holds only simple base measures: counts, sums, distinct counts and percentiles, such as turns, answered
-turns, cost or active users. A rate, an average or a share is a compute step on the widget (answered turns as a share
-of turns; cost per active user), so it is worked out the same way as any other figure, and the chat beside the board
+turns, cost or active users. A rate, an average or a share is a compute step on the widget, such as answered turns as a share
+of turns, or cost per active user. So it is worked out the same way as any other figure, and the chat beside the board
 can answer the same kind of question: "Which roles asked most this week?", "How did the answer rate change over the
 last 30 days?". The chat's turns are marked internal, like the Overview chat's.
 
@@ -222,8 +223,14 @@ context:
   "*": { country: Country B }                                        # everything else
 ```
 
-Each field of a turn is taken from the first key that sets it, in this order: the board; each dataset the turn read,
-in the order it read them; each of the user's roles; `*`. A field nothing sets is `null`. The section is part of the
+Each field of a turn is taken from the first key that sets it, in this order:
+
+1. the board;
+2. each dataset the turn read, in the order it read them;
+3. each of the user's roles;
+4. `*`.
+
+A field nothing sets is `null`. The section is part of the
 deployment's policy (`deploymentContextSchema` in `@lenspack/policy`). Who belongs to which role is the sign-in's
 business: Lenspack records the roles the host signs.
 

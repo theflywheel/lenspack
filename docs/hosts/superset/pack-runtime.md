@@ -1,7 +1,8 @@
 # Changing the pack while it runs
 
-This page explains how an admin changes the pack (labels, hints, measures, example questions and the rest of the
-overlay) on a running Lenspack, with no redeploy and no restart, and what stays in the deploy config. It is for
+This page explains how an admin changes the pack on a running Lenspack, with no redeploy and no restart. That covers
+labels, hints, measures, example questions and the rest of the overlay. It also says what stays in the deploy
+config. It is for
 admins of a deployment whose `superset.yaml` they can't change quickly: it sits in another team's repository, or
 nobody has access to the server.
 
@@ -38,8 +39,8 @@ Why the right-hand side stays in the file:
 - **Exclusions only grow.** A change here can exclude more columns or datasets, never fewer than the file does. You can
   take back an exclusion added here; you can't take away one the file makes.
 - **`entities`** gives each dataset its key. The file's `scope` names those keys, and row-count measures are named after
-  them (`orders_count`), so renaming one at runtime could leave a scope clause applying to nothing or break boards,
-  saved answers and definitions that use the old keys.
+  them (`orders_count`). So renaming one at runtime could leave a scope clause applying to nothing. It could also
+  break boards, saved answers and definitions that use the old keys.
 - **`timeZone`** says where the deployment is. It decides what "today" and "last month" mean for everyone, and the
   daily review and saved-answer refresh schedules are set from it at start. It is set once, when the deployment is
   made, and is not a matter of wording.
@@ -89,9 +90,9 @@ logged as `refused`, with why.
 
 ## After a restart
 
-The layer is read back and laid over the file's overlay. If the saved changes no longer build against Superset's
-datasets (a column they use was removed in Superset), Lenspack starts with the file's pack alone, says so in the log,
-and `GET …/settings/pack` shows the version that was set aside and why (`notApplied`). Fix it with a new change, or reset. A
+The layer is read back and laid over the file's overlay. The saved changes may no longer build against Superset's
+datasets, because a column they use was removed in Superset. Then Lenspack starts with the file's pack alone and says
+so in the log. `GET …/settings/pack` shows the version that was set aside and why (`notApplied`). Fix it with a new change, or reset. A
 `pack-layer.json` that can't be read is set aside as `pack-layer.json.unreadable-<time>`; the server still starts.
 
 When you change the file's overlay, the layer still applies over it. A part the layer sets keeps winning over the
@@ -99,10 +100,15 @@ file's until it is reset.
 
 ## On the admin pages
 
-The **Pack** tab, beside Definitions, shows the pack as it runs: the version in force and who made it, where each part
-comes from (the deploy config, or changed here) with a **Back to the config** button for each changed part, and the
-parts set in the deploy config only. Its box holds the runtime parts as YAML: **Validate** checks them and changes
-nothing, **Save** makes them a new version; a refused change lists each problem under the box. Below are the versions,
+The **Pack** tab, beside Definitions, shows the pack as it runs:
+
+- the version in force and who made it;
+- where each part comes from (the deploy config, or changed here), with a **Back to the config** button for each
+  changed part;
+- the parts set in the deploy config only.
+
+Its box holds the runtime parts as YAML. **Validate** checks them and changes nothing. **Save** makes them a new
+version. A refused change lists each problem under the box. Below are the versions,
 each with what it changed, **Go back to this** and its YAML, and **Export as YAML** for the whole overlay. The tab is
 on whichever admin pages hold the Lenspack sections: Superset's own page, or Lenspack's panel (see
 [Where the admin pages are](../../features/admin-panel.md#where-the-admin-pages-are)).

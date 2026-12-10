@@ -42,7 +42,7 @@ dashboards](../../features/personal-dashboards.md).
 
 **Each person's Superset access is now the default (`hostPolicy: superset`).** Earlier releases defaulted to
 `hostPolicy: off`, which answered everyone with Lenspack's service account. A deployment that left `hostPolicy`
-unset applies each user's Superset access when it upgrades: users without access to a dataset stop seeing its
+unset applies each user's Superset access when it upgrades. Users without access to a dataset stop seeing its
 numbers through the chat, and row-level security narrows their answers. Check your Superset roles before upgrading,
 or set `hostPolicy: off` to keep the old behaviour while you do. Lenspack warns at every start while it is off. See
 [Access inside Superset](../../access/superset.md).

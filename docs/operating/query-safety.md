@@ -13,8 +13,8 @@ a Superset chart-data query. Even so, some questions cost far more than others:
 - one question can turn into many queries (several measures, each compared with the previous period).
 
 Lenspack checks every query against the limits below **before it is sent**. A query past a limit is refused with a
-plain message the assistant passes on or acts on, for example "Use a coarser grain (day instead of hour) or a shorter
-time range". Nothing reaches the database.
+plain message, which the assistant passes on or acts on. For example: "Use a coarser grain (day instead of hour) or a
+shorter time range". Nothing reaches the database.
 
 These limits are the first line of defence. The guarantee is the database user Superset reads with: give it its own
 limits too (see [Limits on the database side](#limits-on-the-database-side)).
@@ -52,8 +52,8 @@ The chat's tools and a board's charts go through the same check, so a limit appl
 | `timeoutSeconds` | 30 | how long Lenspack waits for one answer from Superset |
 | `maxConcurrent` | 8 | queries this server sends to Superset at once, across all users. More wait their turn. Each copy of the server counts its own |
 
-The defaults are on, and set so that no answer changes: the row and point limits equal the largest answers Lenspack
-already asked for, and groups are only counted where you say how many values a dimension has.
+The defaults are on, and set so that no answer changes. The row and point limits equal the largest answers Lenspack
+already asked for. Groups are only counted where you say how many values a dimension has.
 
 Superset's chart-data API takes no timeout per query. `timeoutSeconds` is how long Lenspack waits; the query itself
 stops at the database user's own time limit.
@@ -126,8 +126,8 @@ limits, the deployment's own values, and what an admin changed) and change them 
 
 ### Warnings about the pack
 
-At start, and each time an admin changes the pack while it runs, Lenspack reads the pack against the limits and the
-datasets' columns (no query is sent) and logs what looks risky:
+Lenspack reads the pack against the limits and the datasets' columns at start, and each time an admin changes the
+pack while it runs. No query is sent. It logs what looks risky:
 
 - a dimension that reads like one value per record (an id, a phone number, a coordinate) that grouping is allowed on;
 - a distinct count on a heavy dataset that no time range narrows;
@@ -141,9 +141,9 @@ They are in `GET /_superset/settings` too, as `querySafety.packRisks`. They chan
 
 ### The dry run
 
-The dry run tries every query shape the pack allows (each measure as one number, by each dimension, split by a second
-one, over time at each grain, as a list and as a map), up to a cap. Each goes through the same limits as a live
-question, and the ones that pass are sent to Superset's chart-data API with `result_type: "query"`, which turns the
+The dry run tries every query shape the pack allows, up to a cap. The shapes are each measure as one number, by each
+dimension, split by a second one, over time at each grain, as a list and as a map. Each goes through the same limits as a live
+question. The ones that pass are sent to Superset's chart-data API with `result_type: "query"`. That turns the
 query into SQL and returns the SQL **without running it**. Lenspack then reads the SQL for:
 
 - no `LIMIT` (dangerous: the database would return every row);

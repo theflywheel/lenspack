@@ -1,11 +1,18 @@
 # Tabs on dashboards
 
-On a Superset dashboard laid out in tabs, a deployment can decide which tabs the chat may change, let the chat make
-tabs, and let people who may only view a dashboard try things out on a tab of their own. Everything here is off by
-default: with no setting changed, the chat works on tabs as before.
+On a Superset dashboard laid out in tabs, a deployment can:
+
+- decide which tabs the chat may change;
+- let the chat make tabs;
+- let people who may only view a dashboard try things out on a tab of their own.
+
+Everything here is off by default: with no setting changed, the chat works on tabs as before.
 
 The fuller design behind this is in [pull request #113](https://github.com/theflywheel/lenspack/pull/113). What is
 built is a smaller version of it, described on this page.
+
+Tab rules are one of several controls inside Superset; all of them are listed on
+[What Lenspack enforces inside Superset](../hosts/superset/controls.md).
 
 ## What you can turn on
 
@@ -56,9 +63,9 @@ With `chatTabs` on, someone who may edit a dashboard can ask "make a tab called 
 ward on it". The chat makes the tab at the end of the outermost tabs, then puts widgets on it. A tab made this way is
 its maker's: only they and admins change, rename or delete it through the chat.
 
-Making, renaming and deleting a tab are ordinary dashboard edits: each is a version, the reviewer checks it, it is in
-the audit log with the person's name, and Undo brings it back (a deleted tab comes back with the same id and its
-charts).
+Making, renaming and deleting a tab are ordinary dashboard edits. Each is a version, and the reviewer checks it. It
+is in the audit log with the person's name, and Undo brings it back. A deleted tab comes back with the same id and its
+charts.
 
 Deleting a tab deletes what is on it: charts made through Lenspack are deleted, charts made in Superset are taken off
 the dashboard but kept. Superset switches off an email report or alert sent from a deleted tab, so before deleting
@@ -73,8 +80,8 @@ Who may delete which tab:
 A dashboard with no tabs gets no first tab through the chat: that would move everything on it into the tab. Add the
 first tab in Superset.
 
-**Where each chart is.** On a dashboard with tabs, the chat and the reviewer see every tab (an empty new one too) and,
-for each chart, the tab it sits on, by its title (with the tabs around it, "Overview › Trend") and its id. The result
+**Where each chart is.** On a dashboard with tabs, the chat and the reviewer see every tab, an empty new one too. For
+each chart they see the tab it sits on, by its title (with the tabs around it, "Overview › Trend") and its id. The result
 of adding, changing or removing a chart names its tab, so the reply can say where it went: "the chart is on your tab
 asha: doses".
 
@@ -155,8 +162,8 @@ Admins only, like every settings route.
 Every write to a dashboard is checked, whatever starts it:
 
 1. The chat's edit tools ask before an edit is queued, so the reply and the reviewer see a refusal. With the reviewer
-   on, the edits of a turn are a draft until the turn ends: each one is checked against the draft as it stands, and
-   the draft is checked again when it is saved.
+   on, the edits of a turn are a draft until the turn ends. Each one is checked against the draft as it stands. The
+   draft is checked again when it is saved.
 2. The board API, a restore of an earlier version, and an applied saved layout go through the same check.
 3. Last, before Superset is sent a layout, Lenspack checks that every protected tab, and the charts on it, are as
    Superset has them now.

@@ -11,6 +11,15 @@ brought it.
 
 ### 10 December 2026
 
+- **Docs: how the chat changes a dashboard.** [Letting a model change a dashboard](docs/architecture/safe-editing.md)
+  is the edit side in one page, next to the query side: the ten operations, the checks, placement, who may edit, the
+  reviewer, undo, and what changes inside Superset. Nothing to change to upgrade.
+- **Docs: what Lenspack enforces inside Superset, and shorter sentences.** [What Lenspack enforces inside
+  Superset](docs/hosts/superset/controls.md) lists every control on one page (sign-in, datasets, row-level security,
+  dashboards, edit rights, tabs, limits), with what Superset decides and what Lenspack adds. The pack page opens with
+  the five terms, the glossary gains "join", and [Refusal codes](docs/reference/errors.md#how-the-suggested-key-is-chosen)
+  says how the suggested key is chosen. Across the docs, sentences over 30 words went from 360 to 22, mostly by
+  splitting them or turning them into lists. Headings are plainer. Nothing to change to upgrade.
 - **Docs: how a model queries a database safely, and how to evaluate it.** A new page,
   [Letting a model query your database](docs/architecture/safe-querying.md), tells the query side as one story, guard
   by guard, with links to each detail. A new section, [Evaluating Lenspack](docs/evals/README.md), explains why evals

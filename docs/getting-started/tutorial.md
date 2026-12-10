@@ -311,7 +311,7 @@ A pack of two entities, five dimensions and six measures, a board, and a server 
 answer. Compare it with [`examples/tickets/pack.yaml`](../../examples/tickets/pack.yaml), which adds a creation-date
 dimension, a 90th-percentile duration and an SLA breach rate.
 
-For your own database, [Your own data](your-own-data.md) sets up a server with sign-in, and [Write a
+For your own database, [Your own data](your-own-data.md) sets up a server with sign-in. [Write a
 pack](../extending/write-a-pack.md) covers the choices this tutorial did not meet: views, tenancy, JSON columns and
 derived measures.
 

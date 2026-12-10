@@ -12,6 +12,22 @@ carries:
 - `key`: the key it is about, when there is one;
 - `nearest`: the nearest key that would work, when there is one ("did you mean `country`?").
 
+## How the suggested key is chosen
+
+`nearest` is chosen in one of two ways, depending on the refusal:
+
+- **A key that doesn't exist** (`UNKNOWN_*`): the pack key with the closest spelling, by edit distance, ignoring case
+  (`nearest()` in [`packages/kernel/core/src/check.ts`](../../packages/kernel/core/src/check.ts)). `revenu` suggests
+  `revenue`. When more than about half the word would have to change, there is no suggestion: a far-off guess misleads.
+- **A real key that would count rows twice** (`FANOUT_REFUSED`): spelling doesn't matter. The suggestion is a measure
+  on a table the join crosses, and the message also lists dimensions on the measure's own table
+  ([`packages/kernel/engine/src/resolve.ts`](../../packages/kernel/engine/src/resolve.ts)). Revenue by category
+  suggests `item_revenue`.
+
+A suggestion only ever names a key the person may see, so a refusal never reveals a hidden key.
+
+## Every code
+
 | code | means | what to do |
 |---|---|---|
 | `UNKNOWN_MEASURE` | the measure is not in the pack | use `nearest`, or add the measure to the pack |

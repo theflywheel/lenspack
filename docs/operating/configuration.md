@@ -78,9 +78,14 @@ lenspack check --config lenspack.yaml     # loads every pack, draws every board;
 lenspack sources --config lenspack.yaml   # what each source holds
 ```
 
-A config with a value of the wrong kind, a pack with a mistake, or an access rule naming a key the pack lacks stops the
-server at start, with every problem listed. (Most blocks ignore a key they do not know, so check spelling against the
-[reference](../reference/config.md); `budget`, `cache`, `queue` and `explain` refuse one.)
+These stop the server at start, with every problem listed:
+
+- a config with a value of the wrong kind;
+- a pack with a mistake;
+- an access rule naming a key the pack lacks.
+
+Most blocks ignore a key they do not know, so check spelling against the
+[reference](../reference/config.md). `budget`, `cache`, `queue` and `explain` refuse one.
 
 ---
 

@@ -1,8 +1,9 @@
 # Access inside Superset
 
-This page explains what each person sees when Lenspack runs inside Superset: how their dataset access, row-level
-security and dashboard rights carry over, what happens when Lenspack cannot tell, and the one setting that turns it
-off. It is for Superset admins and security reviewers.
+This page explains what each person sees when Lenspack runs inside Superset. It covers how their dataset access,
+row-level security and dashboard rights carry over, what happens when Lenspack cannot tell, and the one setting that
+turns it off. It is for Superset admins and security reviewers. For every control on one page, tabs and edit rights included, see
+[What Lenspack enforces inside Superset](../hosts/superset/controls.md).
 
 ## The rule
 
@@ -23,20 +24,20 @@ security rules to every query. It uses the same rules as every other host (see
   `database_access` or `all_datasource_access` through their roles) is kept from them. Its metrics, the columns
   only it has, and its name leave the catalogue and the chat's vocabulary, and any query that reads it is refused.
   A column shared by name with a dataset they may read stays.
-- **Row-level security.** Each RLS clause that applies to the user (Regular rules for their roles, Base rules
-  unless they have one of its roles; one group key's clauses ORed) narrows every query Lenspack runs on that
-  dataset, chat tools and filter menus included, and no other dataset. A clause becomes a filter when it is
+- **Row-level security.** An RLS clause applies to the user through Regular rules for their roles, and through Base
+  rules unless they have one of its roles. One group key's clauses are ORed. Each clause that applies narrows every
+  query Lenspack runs on that dataset, chat tools and filter menus included, and no other dataset. A clause becomes a filter when it is
   simple: `col = value`, `col IN (...)`, `AND`, brackets, and `OR` over one column. The column must be one of
   the pack's dimensions.
-- **Fails closed.** Anything else (`LIKE`, `!=`, functions, subqueries, a column the pack doesn't have, a
-  template that wasn't rendered) keeps the whole dataset from that user, and the log says which clause and why.
+- **Fails closed.** Anything else keeps the whole dataset from that user: `LIKE`, `!=`, functions, subqueries, a
+  column the pack doesn't have, a template that wasn't rendered. The log says which clause and why.
   If Superset can't be asked, every dataset and dashboard is kept from that user until the next try.
 - **Dashboards.** The dashboards list (`/_superset/dashboards`) and the boards list (`GET /api/<pack>`) show only the
-  dashboards the user may open in Superset (owners, admins, dashboard roles with `DASHBOARD_RBAC`, or access to one of
-  its datasets). The dashboard a request is about is still checked on every request (see [Who is
+  dashboards the user may open in Superset. A user may open a dashboard as its owner or an admin, through its
+  dashboard roles with `DASHBOARD_RBAC`, or with access to one of its datasets. The dashboard a request is about is still checked on every request (see [Who is
   asking](../hosts/superset/identity.md)).
 - **Dashboard roles.** With `DASHBOARD_RBAC` on, a user who opens a dashboard through its dashboard roles can ask
-  about the data of that dashboard's charts there, with their RLS, as Superset shows it to them, and nowhere else.
+  about the data of that dashboard's charts there, and nowhere else. Their RLS applies, as Superset shows it to them.
   See [Dashboard roles](#dashboard-roles-dashboard_rbac) below.
 - **What users are told.** A question about data their access keeps from them is answered with "not available to
   you: your Superset access doesn't include it. A Superset admin can give you access.", not with "the pack doesn't
@@ -52,19 +53,19 @@ security rules to every query. It uses the same rules as every other host (see
 
 ## When access can't be checked
 
-If Lenspack can't ask Superset about a user (Superset is down or slow, or answers 404 for
-`/api/v1/lenspack/access`), that user is shown nothing for that request: no datasets, no dashboards, and the message
-"Your Superset access could not be checked just now, so nothing is shown. Try again in a minute." A failure is never
+If Lenspack can't ask Superset about a user, that user is shown nothing for that request. That happens when Superset
+is down or slow, or answers 404 for `/api/v1/lenspack/access`. The user gets no datasets, no dashboards, and the
+message "Your Superset access could not be checked just now, so nothing is shown. Try again in a minute." A failure is never
 kept: the next request asks Superset again, and answers as soon as Superset does.
 
 A 404 for that route usually means a Superset process without the plugin loaded (for example one pod of a rollout),
 or a path prefix that sends the request somewhere else. The log says `Superset answered 404 for
 /api/v1/lenspack/access`.
 
-Only for a Superset that still runs an old plugin without that route, `accessFallback: rls-only` (or
-`LENSPACK_ACCESS_FALLBACK=rls-only`) lets such a request go on with Superset's row-level security rules alone: they are
-read from Superset's REST API (`/api/v1/rowlevelsecurity/`) and matched to the roles in the identity header. That API
-can't read dataset permissions, dashboard access or render templates: every dataset counts as readable, a templated
+`accessFallback: rls-only` (or `LENSPACK_ACCESS_FALLBACK=rls-only`) is only for a Superset that still runs an old
+plugin without that route. It lets such a request go on with Superset's row-level security rules alone. They are read
+from Superset's REST API (`/api/v1/rowlevelsecurity/`) and matched to the roles in the identity header. That API
+can't read dataset permissions, dashboard access or render templates. So every dataset counts as readable, a templated
 clause keeps its dataset from the user, and only the dashboard a request is about is listed. Lenspack warns at every
 start while it is on. Update the plugin and remove the setting instead.
 
@@ -79,10 +80,10 @@ Superset decides it:
   the same rows the dashboard's charts show them.
 - **Only the datasets behind the dashboard's charts.** A dataset that only a dashboard filter reads is not opened:
   Superset lets that filter list its values, and nothing more.
-- **Nowhere else.** On another dashboard, in the list of everything they can ask about, and in compiled queries outside
-  a dashboard, those datasets stay closed to them, with the usual "your Superset access doesn't include it".
-- **Who counts.** Superset's own check decides: dashboard roles must be on and the dashboard must have roles; the user
-  must be in one of them and the dashboard published, or be its owner, or an admin.
+- **Nowhere else.** Those datasets stay closed to them on another dashboard, in the list of everything they can ask
+  about, and in compiled queries outside a dashboard. They get the usual "your Superset access doesn't include it".
+- **Who counts.** Superset's own check decides. Dashboard roles must be on and the dashboard must have roles. The
+  user must be in one of those roles and the dashboard published, or be its owner, or be an admin.
 - **Saved answers** made on a dashboard this way are kept apart: they are never used on another dashboard, or for a user
   who reads the dashboard's data some other way.
 - **When Lenspack can't tell**, nothing opens. If Superset can't be asked, or its plugin is older than this change, a
@@ -106,8 +107,8 @@ asking](../hosts/superset/identity.md).
 
 `hostPolicy: off` (or `LENSPACK_HOST_POLICY=off`) is still there, as an explicit choice. Every answer then uses
 the service account's access. **Anyone signed in to Superset can read every dataset listed in `datasets:` in full,
-with no row-level security, even datasets Superset keeps from them**, through the chat, the filter menus and the
-board API, on any dashboard they can open. Lenspack prints a warning saying so at every start. Use it only when
+with no row-level security, even datasets Superset keeps from them.** They can do so through the chat, the filter
+menus and the board API, on any dashboard they can open. Lenspack prints a warning saying so at every start. Use it only when
 everyone who can sign in to Superset may see all of those datasets in full.
 
 ## Planned: Superset runs each query as the person

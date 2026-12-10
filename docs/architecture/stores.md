@@ -37,7 +37,7 @@ So that a deployment can run two or more copies behind a load balancer:
 - **Boards, versions, chart links, usage and settings in Postgres.** Inside Superset, the existing SQL board store
   replaces the in-memory history, so undo survives a restart.
 - **A shared turn gate** on database row locks or a small queue service, implementing the same `acquire`,
-  `settings` and `stats` calls, so the queue and the one-edit-at-a-time rule hold across copies.
+  `settings` and `stats` calls. Then the queue and the one-edit-at-a-time rule hold across copies.
 - **A database-backed answer store** with the same calls (`get`, `put`, `delete`, `entries` and a few counters),
   so every copy sees every saved answer.
 - **Chat traffic routed to Lenspack directly**, rather than through Superset's web server, so chat streams stop

@@ -23,8 +23,8 @@ have picked, and the pack's catalogue, and answers with numbers it read through 
 - The answer, in the language you asked in, formatted with bold, lists and tables (the `markdown` switch turns
   formatting off).
 - **[How this was worked out](explain.md)**: each data call in plain words, with its SQL and its rows.
-- A line with what the turn cost, an estimate from list prices, and a running total in the chat menu (the
-  `turnCost` switch hides both; the audit log still records each turn's cost).
+- A line with what the turn cost, an estimate from list prices, and a running total in the chat menu. The
+  `turnCost` switch hides both, but the audit log still records each turn's cost.
 - When the reply came from a [saved answer](saved-answers.md), a line saying so, with **Ask fresh**.
 - When the question could be read two ways, the readings as buttons, or a sentence saying which one was used. See
   [Clarify](open-questions.md#clarify).

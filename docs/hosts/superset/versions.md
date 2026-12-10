@@ -22,9 +22,14 @@ plugin first (`/api/v1/lenspack/version`), then Superset 6.1's own `/version`; w
 | Filter bar | also keeps "chart customizations" and a timestamp switch beside the filters; Lenspack leaves both untouched | |
 | Dashboard roles | the same grant as 5.0; drill to detail and drill by read the same datasets, so they add nothing | |
 
-Everything else Lenspack uses is the same on both: the chart-data requests and their post-processing steps, the
-chart settings for every chart type it writes, native filters, dashboard layouts, row-level security and dataset
-permissions. Flask-AppBuilder's shared-filter fault is still there in Superset 6.1, so the plugin keeps its fix.
+Everything else Lenspack uses is the same on both:
+
+- the chart-data requests and their post-processing steps;
+- the chart settings for every chart type it writes;
+- native filters and dashboard layouts;
+- row-level security and dataset permissions.
+
+Flask-AppBuilder's shared-filter fault is still there in Superset 6.1, so the plugin keeps its fix.
 
 ## The content security policy
 
@@ -38,17 +43,17 @@ Up to 6.0, Superset gave every column in a ClickHouse query a short suffix (`SUM
 results back. Superset 6.1 dropped the suffix ([apache/superset#38280](https://github.com/apache/superset/pull/38280),
 in `superset/db_engine_specs/clickhouse.py`).
 
-ClickHouse lets one column of a query refer to another by its name, so a saved metric named like the column it adds
-up (`SUM(x)` saved as `x`) now hides that column: another metric in the same chart that uses `x`, such as
-`SUM(x) / COUNT(*)`, adds up the first metric instead, and ClickHouse refuses the query (error 184, an aggregate
+ClickHouse lets one column of a query refer to another by its name. So a saved metric named like the column it adds
+up (`SUM(x)` saved as `x`) now hides that column. Another metric in the same chart that uses `x`, such as
+`SUM(x) / COUNT(*)`, adds up the first metric instead. ClickHouse then refuses the query (error 184, an aggregate
 function inside another).
 
 **The plugin puts the suffix back** when Superset starts. Results keep their names, so charts and Lenspack see no
 change. With `LENSPACK_CLICKHOUSE_LABEL_SUFFIX=off`, Superset 6.1's own names stay; then rename such metrics
 (`x_total`, say) so that no metric is named like a column.
 
-One thing 6.1's change had made work goes back to how it was on 5.0: in Superset's own Explore, a heatmap with weeks
-or months on its axis fails on ClickHouse (Lenspack never writes one).
+One thing that 6.1's change had made work goes back to how it was on 5.0. In Superset's own Explore, a heatmap with
+weeks or months on its axis fails on ClickHouse. Lenspack never writes one.
 
 ## Tests on both versions
 

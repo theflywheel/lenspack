@@ -121,8 +121,8 @@ const c = compile({ kind: "breakdown", dimension: "plan", measure: "billed", lim
 console.log(c.sql, c.params);
 ```
 
-Then run the conformance idea from `examples/test/conformance.test.ts` against your pack: every dimension × measure ×
-shape should compile or refuse with a documented code, and something must be answerable for every measure.
+Then run the conformance idea from `examples/test/conformance.test.ts` against your pack. Every dimension × measure ×
+shape should compile or refuse with a documented code. Something must be answerable for every measure.
 
 ## 7. Give it to a model
 

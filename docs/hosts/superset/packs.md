@@ -15,7 +15,7 @@ A pack is the unit Lenspack answers from. Each one has:
 - **its row scope** (optional): filters every answer from it carries, for everyone;
 - **its language** (optional): the language the chat starts in on its dashboards, and the language of new titles.
 
-Superset's own rights still apply under every pack: each person's dataset permissions, row-level security and
+Superset's own rights still apply under every pack. Each person's dataset permissions, row-level security and
 dashboard rights narrow what they see, as on a deployment with one pack (see
 [Access inside Superset](../../access/superset.md)). A pack's rules and scope can only narrow further.
 
@@ -71,8 +71,8 @@ A request that isn't about a dashboard (the list of what someone may ask) shows 
 Without `access:`, everyone Superset lets use the assistant may use the pack. Superset's rights decide what each person
 sees in it.
 
-With `access:`, the rules decide, first match wins, and someone no rule matches doesn't get the pack: the assistant's
-button is not on its dashboards for them, and its API answers as if the pack weren't there. A rule matches on:
+With `access:`, the rules decide, and the first match wins. Someone no rule matches doesn't get the pack: the
+assistant's button is not on its dashboards for them, and its API answers as if the pack weren't there. A rule matches on:
 
 - `role`: a Superset role, or a list of them (any one); `*` for everyone;
 - `user`: a Superset user name or `id:<n>`, or a list.
@@ -120,11 +120,11 @@ Each key the pack leaves out is the deployment's.
 - **Which language the panel starts in**, first that applies: the person's own pick in the panel's menu, then
   Superset's language when one was chosen there, then the pack's `default`, then the deployment's `language.default`.
   Away from a pack's dashboards, the deployment's applies.
-- **Only offered languages.** The deployment's `language.offer` (or `LENSPACK_LANGUAGES`) is the list for every pack:
-  a pack's `default` (unless `auto`) and `board` must be in it, or the server doesn't start, and says which pack and
-  what is offered. A pack can't offer languages of its own.
+- **Only offered languages.** The deployment's `language.offer` (or `LENSPACK_LANGUAGES`) is the list for every pack.
+  A pack's `default` (unless `auto`) and `board` must be in it. Otherwise the server doesn't start, and says which
+  pack and what is offered. A pack can't offer languages of its own.
 - **When an admin narrows the offer while the server runs** (`PUT …/settings/language` with `offer`) so that a pack's
-  language is no longer offered, that pack's dashboards use the deployment's language instead, and nothing breaks.
+  language is no longer offered, that pack's dashboards use the deployment's language instead. Nothing breaks.
   `GET …/settings` says so in the pack's `warnings`, and under `language.packs`, with what applies now. Offered again,
   the pack's own language is back.
 - An admin's change to the deployment's default or board language applies to packs that don't set their own; a pack's
@@ -162,7 +162,7 @@ packs:
   template should name its dataset by entity key (the table's name, or one set in `entities`), not by id.
 - A name that is neither a template nor a pack, a loop, or a name used for both stops the start.
 
-Words changed while the server runs (see [Changing the pack while it runs](pack-runtime.md)) are kept per pack: a change
+Words changed while the server runs (see [Changing the pack while it runs](pack-runtime.md)) are kept per pack. A change
 to one pack is not passed to the packs that extend it.
 
 ## What is per pack, and what is for the whole deployment
