@@ -67,4 +67,4 @@ Superset dashboards and follow Superset's own rights. See [Rights](../access/rig
 
 **Next:** [Turns](turns.md).
 
-**Related:** [Board format reference](../reference/board.md) · [Charts, maps and heatmaps](../features/charts.md)
+**Related:** [Letting a model change a dashboard](../architecture/safe-editing.md) · [Board format reference](../reference/board.md) · [Charts, maps and heatmaps](../features/charts.md)

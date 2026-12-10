@@ -11,6 +11,9 @@ brought it.
 
 ### 10 December 2026
 
+- **Docs: how the chat changes a dashboard.** [Letting a model change a dashboard](docs/architecture/safe-editing.md)
+  is the edit side in one page, next to the query side: the ten operations, the checks, placement, who may edit, the
+  reviewer, undo, and what changes inside Superset. Nothing to change to upgrade.
 - **Docs: what Lenspack enforces inside Superset, and shorter sentences.** [What Lenspack enforces inside
   Superset](docs/hosts/superset/controls.md) lists every control on one page (sign-in, datasets, row-level security,
   dashboards, edit rights, tabs, limits), with what Superset decides and what Lenspack adds. The pack page opens with

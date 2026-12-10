@@ -213,7 +213,8 @@ a saved answer, if one fits. Otherwise the prompt is built (the catalogue, the d
 the model calls tools in a loop, up to a step limit. Edits go to a staged copy of the board, a reviewer model checks them, and only then are they
 saved. Every turn leaves an audit line with its tool calls, outcome and cost.
 
-See [The life of a turn](life-of-a-turn.md) and [Turns](../concepts/turns.md).
+See [The life of a turn](life-of-a-turn.md) and [Turns](../concepts/turns.md). How edits are checked, reviewed and
+undone is in [Letting a model change a dashboard](safe-editing.md).
 
 ## Inside Superset
 
@@ -245,7 +246,7 @@ That is what evals are for. See [Evaluating Lenspack](../evals/README.md) and th
 
 ---
 
-**Next:** [The kernel](kernel.md). The formal version of this page is [Why the model cannot break things](safety.md).
+**Next:** [Letting a model change a dashboard](safe-editing.md). The formal version of this page is [Why the model cannot break things](safety.md).
 
 **Related:** [Architecture overview](README.md) · [The kernel](kernel.md) · [The life of a query](life-of-a-query.md) ·
 [The life of a turn](life-of-a-turn.md) · [Evaluating Lenspack](../evals/README.md)

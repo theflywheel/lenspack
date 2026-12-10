@@ -135,4 +135,4 @@ See [Datasets and dashboards](../hosts/superset/datasets-and-dashboards.md).
 
 **Next:** [Charts, maps and heatmaps](charts.md).
 
-**Related:** [Boards and widgets](../concepts/boards.md) · [Board format](../reference/board.md)
+**Related:** [Letting a model change a dashboard](../architecture/safe-editing.md) · [Boards and widgets](../concepts/boards.md) · [Board format](../reference/board.md)

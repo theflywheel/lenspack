@@ -47,7 +47,8 @@ is. Sources plug in below it; hosts plug in above it. So the same rules apply wh
 whichever app the person is using.
 
 For the same picture told as a story (what stops a model from reading, writing or inventing what it shouldn't),
-read [Letting a model query your database](safe-querying.md).
+read [Letting a model query your database](safe-querying.md). For how the chat changes a dashboard, read
+[Letting a model change a dashboard](safe-editing.md).
 
 ## How the code is laid out
 
@@ -65,6 +66,7 @@ What each package holds and what it depends on is in [Packages](../reference/pac
 ## Where to read next
 
 - [Letting a model query your database](safe-querying.md): the whole query side in one page, with every guard.
+- [Letting a model change a dashboard](safe-editing.md): the edit side in one page, with every guard.
 - [The kernel](kernel.md): what each of the five kernel packages owns.
 - [The life of a query](life-of-a-query.md): how a query becomes rows, and every check on the way.
 - [The life of a turn](life-of-a-turn.md): how a chat message becomes a reply.

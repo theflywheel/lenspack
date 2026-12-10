@@ -23,6 +23,7 @@ It gives the reason and the nearest thing that would work, never a wrong number.
 | build boards into my own app | [React components](hosts/react.md) |
 | give an AI assistant (an MCP client) my data | [MCP server](hosts/mcp.md) |
 | explain how a model can query a database safely | [Letting a model query your database](architecture/safe-querying.md) |
+| explain how the chat changes a dashboard safely | [Letting a model change a dashboard](architecture/safe-editing.md) |
 | find out whether the answers can be trusted on my data | [Evaluating Lenspack](evals/README.md) |
 
 ## The core path
@@ -39,7 +40,7 @@ this order:
 7. [Boards and widgets](concepts/boards.md)
 8. [Choose a host](hosts/README.md)
 9. [Who sees what](access/README.md)
-10. [Letting a model query your database](architecture/safe-querying.md)
+10. [Letting a model query your database](architecture/safe-querying.md), and [Letting a model change a dashboard](architecture/safe-editing.md)
 11. [Evaluating Lenspack](evals/README.md)
 12. [Deploying](operating/deploying.md)
 
@@ -94,6 +95,7 @@ How the code is laid out and how a request moves through it.
 - [Architecture overview](architecture/README.md): kernel, sources and hosts.
 - [Letting a model query your database](architecture/safe-querying.md): the whole query side in one page, guard by
   guard.
+- [Letting a model change a dashboard](architecture/safe-editing.md): the edit side in one page: operations, checks, reviewer, undo.
 - [The kernel](architecture/kernel.md): core, pack, engine, agent and policy.
 - [The life of a query](architecture/life-of-a-query.md): from a query to rows, and every check on the way.
 - [The life of a turn](architecture/life-of-a-turn.md): from a question to a reply.
