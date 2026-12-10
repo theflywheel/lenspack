@@ -88,6 +88,18 @@ bucket) and runs the steps itself, with the same rules on every source. The answ
 
 Property tests check these, and golden files pin what each database is sent.
 
+## In the code
+
+| Step | Where |
+|---|---|
+| Query schema (the closed shapes) | [`packages/kernel/core/src`](../../packages/kernel/core/src) |
+| Resolve | [`packages/kernel/engine/src/resolve.ts`](../../packages/kernel/engine/src/resolve.ts): `resolve` |
+| Query limits | [`packages/kernel/policy/src/query-safety.ts`](../../packages/kernel/policy/src/query-safety.ts) (`checkQuery`), applied by [`packages/kernel/engine/src/guard.ts`](../../packages/kernel/engine/src/guard.ts) |
+| Plan and print | [`packages/sources/sql/src/plan.ts`](../../packages/sources/sql/src/plan.ts), [`packages/sources/sql/src/print/`](../../packages/sources/sql/src/print) (one file per database) |
+| Drivers and their guards | [`packages/sources/sql/src/driver.ts`](../../packages/sources/sql/src/driver.ts), [`packages/sources/sql/src/executors/`](../../packages/sources/sql/src/executors) |
+| Compute | [`packages/kernel/engine/src/compute.ts`](../../packages/kernel/engine/src/compute.ts) |
+| Plain-words description | [`packages/kernel/engine/src/describe.ts`](../../packages/kernel/engine/src/describe.ts) |
+
 ---
 
 **Next:** [The life of a turn](life-of-a-turn.md).

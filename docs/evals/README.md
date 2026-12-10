@@ -101,6 +101,18 @@ instructions to say what the people asking mean. [Failure modes](failure-modes.m
 fix and the eval question that now catches it. The full results for these runs are published with the deployment
 they were run on, in eGov's [innovations repository](https://github.com/egovernments/innovations/tree/master/nl-dashboard/evals/agent).
 
+## In the code
+
+| What | Where |
+|---|---|
+| The accuracy runner | [`evals/suite-run.ts`](../../evals/suite-run.ts) |
+| The suite format | [`evals/suite.ts`](../../evals/suite.ts) |
+| Scoring (numbers, grounding, the query check) | [`evals/score.ts`](../../evals/score.ts) |
+| The rig: the real server on a loopback port | [`evals/harness.ts`](../../evals/harness.ts) |
+| Board-building tasks | [`evals/run.ts`](../../evals/run.ts), [`evals/tasks.ts`](../../evals/tasks.ts) |
+| Suites in this repository | [`evals/suites/`](../../evals/suites) |
+| The runner's own tests | [`evals/test/`](../../evals/test) |
+
 ## In this section
 
 - [Build an eval suite](build-a-suite.md): from a list of questions to a run you can trust, step by step, and where

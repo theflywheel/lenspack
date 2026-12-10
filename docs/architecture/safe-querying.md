@@ -62,14 +62,14 @@ database, and a query that can't be answered correctly comes back as a refusal t
 
 | # | Guard | What it stops | Where it lives | Read more |
 |---|---|---|---|---|
-| 1 | **The pack**: a closed vocabulary | the model naming a table, column or formula nobody reviewed | `@lenspack/pack` | [Packs](../concepts/packs.md) |
-| 2 | **The query grammar**: five shapes, no free text | free-form SQL, URLs, markup | `@lenspack/core` | [Queries](../concepts/queries.md) |
-| 3 | **Policy**: the host says who, Lenspack only narrows | reading another person's rows or hidden fields | `@lenspack/policy` | [Policy](../concepts/policy.md) |
-| 4 | **Resolve**: every key, join and scope checked | double counting, missing tenant, hidden keys | `@lenspack/engine` | [The life of a query](life-of-a-query.md) |
-| 5 | **Query limits**: cost checked before sending | grouping by an id, an hourly series over years | `@lenspack/policy` decides, the engine applies | [Query safety](../operating/query-safety.md) |
-| 6 | **Compile**: SQL printed from the pack | injection, unbounded results | `@lenspack/sql` | [SQL databases](../sources/sql.md) |
-| 7 | **The driver and the database role** | writes, several statements, runaway queries | each driver | [The guards belong to the driver](../sources/sql.md#the-guards-belong-to-the-driver) |
-| 8 | **Compute**: arithmetic after the database | the model doing sums in its head | `@lenspack/engine` | [The compute step](../features/compute.md) |
+| 1 | **The pack**: a closed vocabulary | the model naming a table, column or formula nobody reviewed | [`pack.ts`](../../packages/kernel/pack/src/pack.ts), [`catalogue.ts`](../../packages/kernel/pack/src/catalogue.ts) | [Packs](../concepts/packs.md), [A pack, part by part](../concepts/pack-anatomy.md) |
+| 2 | **The query grammar**: five shapes, no free text | free-form SQL, URLs, markup | [`packages/kernel/core`](../../packages/kernel/core/src) | [Queries](../concepts/queries.md) |
+| 3 | **Policy**: the host says who, Lenspack only narrows | reading another person's rows or hidden fields | [`policy/src/index.ts`](../../packages/kernel/policy/src/index.ts) (`decide`) | [Policy](../concepts/policy.md) |
+| 4 | **Resolve**: every key, join and scope checked | double counting, missing tenant, hidden keys | [`engine/src/resolve.ts`](../../packages/kernel/engine/src/resolve.ts) | [The life of a query](life-of-a-query.md) |
+| 5 | **Query limits**: cost checked before sending | grouping by an id, an hourly series over years | [`query-safety.ts`](../../packages/kernel/policy/src/query-safety.ts) decides, [`guard.ts`](../../packages/kernel/engine/src/guard.ts) applies | [Query safety](../operating/query-safety.md) |
+| 6 | **Compile**: SQL printed from the pack | injection, unbounded results | [`sql/src/plan.ts`](../../packages/sources/sql/src/plan.ts), [`print/`](../../packages/sources/sql/src/print) | [SQL databases](../sources/sql.md) |
+| 7 | **The driver and the database role** | writes, several statements, runaway queries | [`sql/src/executors/`](../../packages/sources/sql/src/executors) | [The guards belong to the driver](../sources/sql.md#the-guards-belong-to-the-driver) |
+| 8 | **Compute**: arithmetic after the database | the model doing sums in its head | [`engine/src/compute.ts`](../../packages/kernel/engine/src/compute.ts) | [The compute step](../features/compute.md) |
 
 Before any of this, the turn itself is gated: a person who may read no data, or who is over a question limit or
 the day's budget, is answered before a model is called. See [The life of a turn](life-of-a-turn.md).
@@ -90,7 +90,8 @@ Two habits keep packs safe and small:
 - **Correctness inside the measure.** Rules that must always hold (leave out test records, count each person once)
   go in the measure's own filter, so no query can forget them.
 
-See [Packs](../concepts/packs.md), [Entities and joins](../concepts/entities.md) and
+See [Packs](../concepts/packs.md), [A pack, part by part](../concepts/pack-anatomy.md) (one complete pack, annotated,
+and exactly what the model reads from it), [Entities and joins](../concepts/entities.md) and
 [Measures](../concepts/measures.md).
 
 ### 2. The query grammar: data, not code

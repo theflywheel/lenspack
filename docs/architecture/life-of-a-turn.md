@@ -89,6 +89,17 @@ added the chart" and then "I removed the chart I added". The stream's extra part
 
 ## Where it lives today
 
+| Step | Where |
+|---|---|
+| Who is asking, rights | [`packages/kernel/policy/src/index.ts`](../../packages/kernel/policy/src/index.ts): `principalOf`, `decide`, `boardRights` |
+| Question limits | [`packages/kernel/policy/src/limits.ts`](../../packages/kernel/policy/src/limits.ts) |
+| Saved answers, the queue | [`packages/kernel/agent/src/reuse`](../../packages/kernel/agent/src/reuse), [`packages/kernel/agent/src/gate.ts`](../../packages/kernel/agent/src/gate.ts) |
+| The prompt | [`packages/hosts/serve/src/prompt.ts`](../../packages/hosts/serve/src/prompt.ts) |
+| The tools | [`packages/kernel/agent/src/tools.ts`](../../packages/kernel/agent/src/tools.ts): `boardTools` |
+| Review and fix round | [`packages/hosts/serve/src/review.ts`](../../packages/hosts/serve/src/review.ts) |
+| The turn itself | [`packages/hosts/serve/src/app.ts`](../../packages/hosts/serve/src/app.ts), [`packages/hosts/serve/src/runtime.ts`](../../packages/hosts/serve/src/runtime.ts) |
+| The answer card | [`packages/kernel/agent/src/answer.ts`](../../packages/kernel/agent/src/answer.ts) |
+
 The turn (steps 3 and 5 to 11) is a function inside the standalone server's package (`packages/hosts/serve`),
 written against its HTTP response. The Superset host runs the same server runtime, so both hosts share it. The
 evals host the real server over a loopback port so they test the production turn. The pieces that are already

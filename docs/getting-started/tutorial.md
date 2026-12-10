@@ -319,5 +319,5 @@ derived measures.
 
 **Next:** [Your own data](your-own-data.md).
 
-**Related:** [Write a pack](../extending/write-a-pack.md) · [Pack file reference](../reference/pack.md) ·
+**Related:** [A pack, part by part](../concepts/pack-anatomy.md) · [Write a pack](../extending/write-a-pack.md) · [Pack file reference](../reference/pack.md) ·
 [The example packs](examples.md)

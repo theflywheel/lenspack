@@ -33,7 +33,7 @@ this order:
 1. [What Lenspack is](introduction/README.md)
 2. [Quick start](getting-started/quickstart.md)
 3. [Concepts in one page](concepts/README.md)
-4. [Packs](concepts/packs.md)
+4. [Packs](concepts/packs.md), and [one taken apart](concepts/pack-anatomy.md)
 5. [Entities and joins](concepts/entities.md)
 6. [Measures and the compute step](concepts/measures.md)
 7. [Boards and widgets](concepts/boards.md)
@@ -72,6 +72,8 @@ The handful of ideas everything else is built from, with one running example.
 
 - [Concepts in one page](concepts/README.md): the running example, and how the pieces fit.
 - [Packs](concepts/packs.md): the reviewed description of your data.
+- [A pack, part by part](concepts/pack-anatomy.md): one complete pack, annotated, what the model reads from it, and
+  the code that reads it.
 - [Sources](concepts/sources.md): where the numbers live.
 - [Entities and joins](concepts/entities.md): tables, their grain, and why some questions are refused.
 - [Dimensions](concepts/dimensions.md): what you group and filter by.
