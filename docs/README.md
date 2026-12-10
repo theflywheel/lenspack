@@ -22,11 +22,13 @@ with the reason and the nearest thing that would work, never a wrong number. See
 | point it at my own database | [Your own data](getting-started/your-own-data.md) |
 | build boards into my own app | [React components](hosts/react.md) |
 | give an AI assistant (an MCP client) my data | [MCP server](hosts/mcp.md) |
+| explain how a model can query a database safely | [Letting a model query your database](architecture/safe-querying.md) |
+| find out whether the answers can be trusted on my data | [Evaluating Lenspack](evals/README.md) |
 
 ## The core path
 
-About ninety pages follow, but ten of them are enough to understand Lenspack and run it. Read these first, in this
-order:
+About ninety pages follow, but a dozen of them are enough to understand Lenspack and run it. Read these first, in
+this order:
 
 1. [What Lenspack is](introduction/README.md)
 2. [Quick start](getting-started/quickstart.md)
@@ -37,7 +39,9 @@ order:
 7. [Boards and widgets](concepts/boards.md)
 8. [Choose a host](hosts/README.md)
 9. [Who sees what](access/README.md)
-10. [Deploying](operating/deploying.md)
+10. [Letting a model query your database](architecture/safe-querying.md)
+11. [Evaluating Lenspack](evals/README.md)
+12. [Deploying](operating/deploying.md)
 
 Come back to the rest, and to the reference, when you need a detail.
 
@@ -86,6 +90,8 @@ The handful of ideas everything else is built from, with one running example.
 How the code is laid out and how a request moves through it.
 
 - [Architecture overview](architecture/README.md): kernel, sources and hosts.
+- [Letting a model query your database](architecture/safe-querying.md): the whole query side in one page, guard by
+  guard.
 - [The kernel](architecture/kernel.md): core, pack, engine, agent and policy.
 - [The life of a query](architecture/life-of-a-query.md): from a query to rows, and every check on the way.
 - [The life of a turn](architecture/life-of-a-turn.md): from a question to a reply.
@@ -154,6 +160,7 @@ How the code is laid out and how a request moves through it.
 - [Operating overview](operating/README.md)
 - [Configuration](operating/configuration.md)
 - [Chat models](operating/models.md)
+- [Query safety](operating/query-safety.md): limits that keep heavy queries off the database.
 - [Costs, metering and budgets](operating/costs.md)
 - [Feature switches](operating/switches.md)
 - [Deploying](operating/deploying.md)
@@ -162,7 +169,18 @@ How the code is laid out and how a request moves through it.
 - [Upgrading](operating/upgrading.md)
 - [Troubleshooting](operating/troubleshooting.md)
 
-### 11. Reference
+### 11. Evaluating
+
+How to tell whether the answers can be trusted, and what has gone wrong before.
+
+- [Evaluating Lenspack](evals/README.md): why evals, the three kinds, and one run from question to report.
+- [Build an eval suite](evals/build-a-suite.md): real questions, true answers, a cheap run, and where each lesson
+  belongs.
+- [Failure modes](evals/failure-modes.md): every failure found so far, by layer, with its fix and the eval that
+  catches it.
+- [Evals reference](reference/evals.md): the runners' flags.
+
+### 12. Reference
 
 - [Reference index](reference/README.md)
 - [Configuration keys](reference/config.md)
@@ -183,12 +201,13 @@ How the code is laid out and how a request moves through it.
 For people changing Lenspack itself.
 
 - [How access is tested](access/testing.md): the suite that runs real Superset and checks what each user sees.
-- [Evals](reference/evals.md): scoring models on board building and on answers.
+- [Evals](reference/evals.md): scoring models on board building and on answers (the guide is
+  [Evaluating Lenspack](evals/README.md)).
 - [Design notes](design/README.md): historical design notes, kept for the reasons behind the code.
 
 ## How these pages are written
 
-- **Learn first, look up later.** Sections 1 to 5 explain; section 11 lists. Each explanation links to the
+- **Learn first, look up later.** Sections 1 to 5 explain; section 12 lists. Each explanation links to the
   reference entry it relies on, and each reference entry links back to the page that explains it.
 - **One idea per page.** Every page starts by saying what it covers and who it is for, and ends with where to
   go next. Following **Next** from the first page walks the contents in order.

@@ -12,10 +12,15 @@ one rule. It is for everyone; the [Access and policy](../access/README.md) secti
 3. **The engine enforces the result.** Every query carries the person's row scope and is refused if it names a
    key hidden from them. The engine does not know who decided either; it reads them by shape.
 
-```
-host identity ──► decide() ──► { scope, hidden keys, kept entities, rights } ──► every query
-   (Superset,       (kernel       narrowed, never widened                      (refused or
-    sign-in)         policy)                                                     narrowed)
+```mermaid
+flowchart LR
+  host["Host identity<br/>Superset, sign-in, your app"] --> decide["decide()<br/>kernel policy"]
+  rules["Lenspack rules<br/>rights, pack access rules"] --> decide
+  decide -- "narrowed, never widened" --> ctx["scope · hidden keys ·<br/>kept entities · rights"]
+  ctx --> q["every query"]
+  q --> out{"engine"}
+  out -- "narrowed" --> rows["rows the person may see"]
+  out -- "refused" --> ref["NOT_PERMITTED · ACCESS_HIDDEN ·<br/>OUT_OF_SCOPE"]
 ```
 
 ## The rule
@@ -40,4 +45,4 @@ the same way. How it is built, and where it is going, is in [The kernel](../arch
 
 **Next:** [Definitions and open questions](definitions.md).
 
-**Related:** [Who sees what](../access/README.md) · [The kernel](../architecture/kernel.md#policy)
+**Related:** [Letting a model query your database](../architecture/safe-querying.md) · [Who sees what](../access/README.md) · [The kernel](../architecture/kernel.md#policy)

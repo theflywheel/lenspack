@@ -9,6 +9,15 @@ brought it.
 
 ## Not yet released
 
+### 10 December 2026
+
+- **Docs: how a model queries a database safely, and how to evaluate it.** A new page,
+  [Letting a model query your database](docs/architecture/safe-querying.md), tells the query side as one story, guard
+  by guard, with links to each detail. A new section, [Evaluating Lenspack](docs/evals/README.md), explains why evals
+  are still needed, how to [build a suite](docs/evals/build-a-suite.md) for your own data, and every
+  [failure mode](docs/evals/failure-modes.md) found so far with its fix and the eval that catches it. The architecture,
+  query, turn and policy pages now have diagrams. Nothing to change to upgrade.
+
 ### 8 December 2026
 
 - **A widget made again with a removed one's id stays on its own tab (Superset, dashboards with tabs).** A new widget

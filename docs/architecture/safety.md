@@ -3,6 +3,9 @@
 This page explains Lenspack's safety model: what a model can and cannot produce, and the checks that stand between
 it and your data. It is for security reviewers and anyone who has to sign off on a deployment.
 
+For the same model told as a story, guard by guard, read
+[Letting a model query your database](safe-querying.md).
+
 The premise: **the model's outputs are data with a closed grammar, and everything with authority (table names, SQL
 fragments, tenancy, who someone is) comes from a file a person reviewed or from the host.**
 
