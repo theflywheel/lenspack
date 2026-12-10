@@ -210,7 +210,7 @@ evals score such replies as right. See [Evaluating Lenspack](../evals/README.md)
 
 A chat message becomes one **turn**. First come who is asking and the gates (no data, question limits, budget). Then
 a saved answer, if one fits. Otherwise the prompt is built (the catalogue, the definitions, the current board), and
-the model calls tools in a loop, up to a step limit. Edits go to a staged copy of the board, a reviewer model checks them, and only then are they
+the model calls [tools](../reference/tools.md) in a loop, up to a step limit. Edits go to a staged copy of the board, a reviewer model checks them, and only then are they
 saved. Every turn leaves an audit line with its tool calls, outcome and cost.
 
 See [The life of a turn](life-of-a-turn.md) and [Turns](../concepts/turns.md). How edits are checked, reviewed and

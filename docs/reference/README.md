@@ -12,6 +12,7 @@ already knows what they want and needs the exact detail. The pages that explain 
 | [Board format](board.md) | boards, widgets, filters and the ten edit operations |
 | [HTTP API](http-api.md) | the board API, speech, usage, the admin API and the Superset routes |
 | [Command line](cli.md) | `lenspack`, `lenspack-mcp` and the repository's scripts |
+| [The model's tools](tools.md) | every tool the chat model can call, and when each is offered |
 | [Stream parts](stream-parts.md) | what a chat turn sends back while it runs |
 | [Refusal codes](errors.md) | every code a query can be refused with, and what to do |
 | [Packages](packages.md) | the npm packages and how to install them |

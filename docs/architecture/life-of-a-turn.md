@@ -98,7 +98,7 @@ added the chart" and then "I removed the chart I added". The stream's extra part
 | Question limits | [`packages/kernel/policy/src/limits.ts`](../../packages/kernel/policy/src/limits.ts) |
 | Saved answers, the queue | [`packages/kernel/agent/src/reuse`](../../packages/kernel/agent/src/reuse), [`packages/kernel/agent/src/gate.ts`](../../packages/kernel/agent/src/gate.ts) |
 | The prompt | [`packages/hosts/serve/src/prompt.ts`](../../packages/hosts/serve/src/prompt.ts) |
-| The tools | [`packages/kernel/agent/src/tools.ts`](../../packages/kernel/agent/src/tools.ts): `boardTools` |
+| The tools | [`packages/kernel/agent/src/tools.ts`](../../packages/kernel/agent/src/tools.ts): `boardTools`. Every tool, and when each is offered: [The model's tools](../reference/tools.md) |
 | Review and fix round | [`packages/hosts/serve/src/review.ts`](../../packages/hosts/serve/src/review.ts) |
 | The turn itself | [`packages/hosts/serve/src/app.ts`](../../packages/hosts/serve/src/app.ts), [`packages/hosts/serve/src/runtime.ts`](../../packages/hosts/serve/src/runtime.ts) |
 | The answer card | [`packages/kernel/agent/src/answer.ts`](../../packages/kernel/agent/src/answer.ts) |

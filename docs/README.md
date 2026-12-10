@@ -194,6 +194,7 @@ How to tell whether the answers can be trusted, and what has gone wrong before.
 - [Board format and edit operations](reference/board.md)
 - [HTTP API](reference/http-api.md)
 - [Command line](reference/cli.md)
+- [The model's tools](reference/tools.md)
 - [Chat stream parts](reference/stream-parts.md)
 - [Telemetry records](reference/telemetry-records.md)
 - [Refusal codes](reference/errors.md)

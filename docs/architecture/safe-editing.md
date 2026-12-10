@@ -134,7 +134,7 @@ See [Dashboards are boards](../hosts/superset/datasets-and-dashboards.md#dashboa
 | The board and the ten operations | [`packages/kernel/core/src/schema.ts`](../../packages/kernel/core/src/schema.ts), [`ops.ts`](../../packages/kernel/core/src/ops.ts) |
 | Packing the grid | [`packages/kernel/core/src/layout.ts`](../../packages/kernel/core/src/layout.ts), [`tabs.ts`](../../packages/kernel/core/src/tabs.ts) |
 | Checking a widget's query | [`packages/kernel/engine/src/run.ts`](../../packages/kernel/engine/src/run.ts) (`checkOps`) |
-| The edit tools the model calls | [`packages/kernel/agent/src/tools.ts`](../../packages/kernel/agent/src/tools.ts) (`boardTools`) |
+| The edit tools the model calls | [`packages/kernel/agent/src/tools.ts`](../../packages/kernel/agent/src/tools.ts) (`boardTools`); every tool listed in [The model's tools](../reference/tools.md) |
 | Staged copy, versions, restore | [`packages/kernel/core/src/store.ts`](../../packages/kernel/core/src/store.ts) |
 | The reviewer and the fix round | [`packages/hosts/serve/src/review.ts`](../../packages/hosts/serve/src/review.ts) |
 | Who may edit, tab rules | [`packages/kernel/policy/src/index.ts`](../../packages/kernel/policy/src/index.ts), [`tabs.ts`](../../packages/kernel/policy/src/tabs.ts) |
