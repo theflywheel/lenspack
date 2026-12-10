@@ -229,7 +229,7 @@ The guards make sure every number came from a reviewed definition, through a che
 see it. They can't make sure the definition is the right one, that the model read the answer correctly, or that the
 data itself is right:
 
-- a measure that adds up a running total every day counts the same people many times, and resolve can't know;
+- a measure that adds up each day's count counts a child seen on two days twice, and resolve can't know;
 - a model can quote the first page of a long list as if it were all of it;
 - two places with the same name are merged by any query that groups by name.
 

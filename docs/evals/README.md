@@ -11,7 +11,7 @@ reviewed definition, through a checked query, for someone allowed to see it. Tha
 answers. Three kinds of wrong answer are still possible:
 
 - **The definition is wrong for the question.** The pack's "vaccinated" counts revisits; the person meant children.
-  A measure sums a running total every day.
+  A measure adds up each day's count, so a child seen on two days counts twice.
 - **The model reads the answer wrong.** It quotes the first 20 rows of a list as if there were no more, or gives two
   totals and doesn't divide them.
 - **The data is wrong or surprising.** Two places share a name, a few records carry dates months after the campaign
@@ -89,8 +89,9 @@ Lenspack has been evaluated on three kinds of data, in this order:
 
 1. **Synthetic data** (a made-up health campaign): 84% to 95% across models and configurations, with no wrong
    number stated as fact. This is a ceiling. Synthetic data has unique names, clean dates and one campaign.
-2. **Real data, de-identified**: first run 93% to 97%. Every wrong figure came from the data or the pack (two
-   places with the same name, stray dates, a log kept by both sides of a transfer). After fixing those, 97% to
+2. **Real data, de-identified**: first run 93% to 97%. Every wrong figure came from the data, the pack or
+   Lenspack's compute window (two places with the same name, stray dates stretching an average, a log kept by both
+   sides of a transfer), not from the model's own reasoning. After fixing those, 97% to
    100%, with no wrong figures for any model.
 3. **Live use**: most failures were in the host, the deployment or the data, not the model: a page served under a
    path, a time zone, a dashboard whose tiles weren't pack measures, test records mixed with real ones.
