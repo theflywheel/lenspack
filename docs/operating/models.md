@@ -140,7 +140,7 @@ in `GET /api` under `models`: `available: true` means the key and model work.
 
 ---
 
-**Next:** [Costs and budgets](costs.md).
+**Next:** [Query safety](query-safety.md).
 
 **Related:** [Turns](../concepts/turns.md#models-in-a-turn) · [The life of a turn](../architecture/life-of-a-turn.md) ·
 [Add a model provider](../extending/model-adapter.md)

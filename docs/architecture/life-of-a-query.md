@@ -5,25 +5,25 @@ every check on the way. It is for developers and for reviewers who want to know 
 
 ## The path
 
+```mermaid
+flowchart TD
+  q["query: keys only"] --> shape{"well formed?<br/>zod: closed shape, no free text"}
+  shape -- no --> inv["INVALID"]
+  shape -- yes --> resolve{"resolve<br/>keys → pack, joins, fan-out, tenant,<br/>time window, scope, hidden keys, capabilities"}
+  resolve -- no --> refuse["ResolveError<br/>code, reason, nearest key"]
+  resolve -- "bound plan" --> limits{"query limits<br/>groups, points, range, rows"}
+  limits -- no --> heavy["TOO_HEAVY<br/>with what to ask instead"]
+  limits -- yes --> plan["plan<br/>one subquery per entity (SQL sources)"]
+  plan --> print["print<br/>quoting, placeholders, time buckets:<br/>one table of rules per database"]
+  print -- "{ sql, params }" --> driver["driver<br/>read-only, one statement,<br/>time limit, row cap"]
+  driver -- rows --> compute["compute<br/>ratio, change, rolling, running total,<br/>summary over time"]
+  compute --> answer["answer<br/>rows, notes, the window,<br/>How this was worked out"]
+  refuse -. "the model reads it and tries again" .-> q
+  heavy -.-> q
 ```
-query (keys only)
-  │  checked by zod: a closed shape, no free text
-  ▼
-resolve      keys → pack, join paths, fan-out, tenant, time window, scope, hidden keys, capabilities
-  │  a bound plan, or a ResolveError with a code and the nearest key
-  ▼
-plan         one subquery per entity, projections, aggregates          (SQL sources)
-  ▼
-print        quoting, placeholders, time buckets, per-database rules   (one table of rules per database)
-  │  { sql, params }
-  ▼
-driver       read-only, one statement, a time limit, a row cap
-  │  rows
-  ▼
-compute      ratio, change, rolling, running total, summary over time   (engine, same for every source)
-  ▼
-answer       rows, notes, the window, the words of "How this was worked out"
-```
+
+Every arrow to the left is a refusal the model reads: it carries a code and, where one exists, the nearest key that
+would work. [Letting a model query your database](safe-querying.md) tells the same path as a story.
 
 ## Resolve
 

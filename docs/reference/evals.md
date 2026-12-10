@@ -4,6 +4,9 @@ This page explains how Lenspack measures chat models on real tasks, and how to r
 developers changing the prompt, the tools or a pack, and for operators choosing a model. The full runner manual is
 [evals/README.md](../../evals/README.md).
 
+New to evals? Start with [Evaluating Lenspack](../evals/README.md), then [Build an eval suite](../evals/build-a-suite.md)
+and [Failure modes](../evals/failure-modes.md). This page lists what the runners do and take.
+
 There are three kinds, all in `evals/`.
 
 ## Board building: `pnpm eval`

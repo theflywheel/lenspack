@@ -1,5 +1,9 @@
 # evals
 
+The guide to evals is in the docs: [Evaluating Lenspack](../docs/evals/README.md),
+[Build an eval suite](../docs/evals/build-a-suite.md) and [Failure modes](../docs/evals/failure-modes.md). This file is
+the runner manual.
+
 Scores language models on real board-building tasks: the commerce pack on an in-memory DuckDB, the same `boardTools()` and the same system prompt the demo uses, one fresh copy of the canonical board per task.
 
 ```bash

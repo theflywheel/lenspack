@@ -20,6 +20,42 @@ POST /api/<pack>/<board>/chat
  11  close                   answer card, cost line, audit line, usage ledger, saved-answer store
 ```
 
+The same steps as a picture, for a turn that edits the board with a reviewer on:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Person
+  participant H as Host
+  participant G as Gates
+  participant B as Builder model
+  participant T as Tools and engine
+  participant R as Reviewer model
+  participant S as Board store
+  P->>H: message
+  H->>G: identity → decide(): scope, hidden keys, rights
+  G-->>P: no data / over a limit / over budget (no model called)
+  G->>G: saved answer? queue place?
+  G->>B: prompt: catalogue, definitions, board, earlier turns
+  loop up to the step limit
+    B->>T: query or edit (keys only)
+    T-->>B: rows and notes, or a refusal with the nearest key
+  end
+  T->>S: edits held on a staged copy
+  B->>R: request, board before and after, refusals
+  R-->>B: findings, material or minor
+  opt a material finding
+    B->>T: one fix round (escalation model)
+    T->>R: check again
+  end
+  S->>S: save as versions, or discard
+  H-->>P: reply, answer card, cost line
+  H->>H: audit line, usage, saved answer
+```
+
+A plain question (no edit) skips the review: the builder's tool loop and the reply are the whole turn. Each query
+inside the loop takes the path in [The life of a query](life-of-a-query.md).
+
 1. **Who is asking.** The host's sign-in gives an identity. `decide()` in the policy package turns it into the
    context every query carries and the rights for this board. See [Policy](../concepts/policy.md).
 2. **Nothing to answer from.** If the host keeps every measure from the person, they are told before anything
@@ -76,5 +112,5 @@ host no longer imports the standalone server.
 
 **Next:** [Stores, and running several copies](stores.md).
 
-**Related:** [Turns](../concepts/turns.md) · [Dashboard edits](../features/dashboard-edits.md) · [Chat
+**Related:** [Letting a model query your database](safe-querying.md) · [Turns](../concepts/turns.md) · [Dashboard edits](../features/dashboard-edits.md) · [Chat
 models](../operating/models.md)

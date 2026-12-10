@@ -82,6 +82,6 @@ links to the page that explains the behaviour.
 
 ---
 
-**Next:** [Reference](../reference/README.md).
+**Next:** [Evaluating Lenspack](../evals/README.md).
 
 **Related:** [Operating Lenspack](README.md) · [Refusal codes](../reference/errors.md)

@@ -8,33 +8,46 @@ will read, extend or review the code, and for anyone who wants to know where a b
 A pack becomes a catalogue the model reads. The model names keys from it, as edits to a board or as queries. The
 compiler turns those into a checked query for the source:
 
-```
-pack.yaml  ──►  catalogue  ──►  the model names keys  ──►  edits  ──►  board (JSON)
-                    │                                                     │
-                    └──────────►  compiler (resolve → plan → print)  ◄────┘
-                                          │
-         Postgres · ClickHouse · DuckDB · SQLite · MySQL · Elasticsearch · Superset
+```mermaid
+flowchart LR
+  pack["pack.yaml<br/>reviewed by people"] --> cat["catalogue<br/>keys the model may name"]
+  cat --> model["the model names keys"]
+  model --> edits["edits"] --> board["board<br/>(JSON)"]
+  model --> q["queries"]
+  board --> comp
+  q --> comp["compiler<br/>resolve → plan → print"]
+  pack --> comp
+  comp --> src["Postgres · ClickHouse · DuckDB · SQLite · MySQL<br/>Elasticsearch · Superset"]
 ```
 
 In code, that is three layers:
 
-```
-┌──────────────────────────── hosts ─────────────────────────────┐
-│  superset · serve (lenspack serve) · react · mcp                │   who is asking, where boards
-└───────────────▲───────────────────────────────▲─────────────────┘   live, the UI, the running turn
-                │ identity, store, UI           │ tools, answers
-┌───────────────┴───────────── kernel ──────────┴─────────────────┐
-│  core · pack · engine · agent · policy                          │   the rules: boards, packs,
-└───────────────▲─────────────────────────────────────────────────┘   queries, tools, access
-                │ a checked plan
-┌───────────────┴──────────── sources ────────────────────────────┐
-│  sql (Postgres, ClickHouse, DuckDB, SQLite, MySQL) · elasticsearch │   talk to one kind of system
-└─────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+  subgraph hosts["hosts: who is asking, where boards live, the UI, the running turn"]
+    direction LR
+    superset["superset"] ~~~ serve["serve"] ~~~ react["react"] ~~~ mcp["mcp"]
+  end
+  subgraph kernel["kernel: the rules for boards, packs, queries, tools and access"]
+    direction LR
+    core["core"] ~~~ packk["pack"] ~~~ engine["engine"] ~~~ agent["agent"] ~~~ policy["policy"]
+  end
+  subgraph sources["sources: talk to one kind of system"]
+    direction LR
+    sql["sql<br/>Postgres, ClickHouse, DuckDB, SQLite, MySQL"] ~~~ es["elasticsearch"]
+  end
+  hosts -- "identity, store, UI" --> kernel
+  kernel -- "tools, answers" --> hosts
+  kernel -- "a checked plan" --> sources
+  sources -- "rows" --> kernel
 ```
 
 **The rule:** the kernel never reaches a database or a model provider by itself, and never decides who someone
 is. Sources plug in below it; hosts plug in above it. So the same rules apply whichever database holds the data and
 whichever app the person is using.
+
+For the same picture told as a story (what stops a model from reading, writing or inventing what it shouldn't),
+read [Letting a model query your database](safe-querying.md).
 
 ## How the code is laid out
 
@@ -51,6 +64,7 @@ What each package holds and what it depends on is in [Packages](../reference/pac
 
 ## Where to read next
 
+- [Letting a model query your database](safe-querying.md): the whole query side in one page, with every guard.
 - [The kernel](kernel.md): what each of the five kernel packages owns.
 - [The life of a query](life-of-a-query.md): how a query becomes rows, and every check on the way.
 - [The life of a turn](life-of-a-turn.md): how a chat message becomes a reply.
@@ -61,6 +75,6 @@ What each package holds and what it depends on is in [Packages](../reference/pac
 
 ---
 
-**Next:** [The kernel](kernel.md).
+**Next:** [Letting a model query your database](safe-querying.md).
 
 **Related:** [Concepts](../concepts/README.md) · [Packages](../reference/packages.md)
