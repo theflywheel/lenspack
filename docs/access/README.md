@@ -4,6 +4,9 @@ This page explains, from the top down, how Lenspack decides what a person may se
 Lenspack's own rules, then the engine that enforces both. It is for operators and security reviewers. The pages after
 it go into each layer.
 
+Inside Superset, every control is listed on one page:
+[What Lenspack enforces inside Superset](../hosts/superset/controls.md).
+
 ## Start with the host
 
 Lenspack never decides on its own who someone is or what they may see. **The host says who is asking and what it

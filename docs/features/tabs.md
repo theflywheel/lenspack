@@ -7,6 +7,9 @@ default: with no setting changed, the chat works on tabs as before.
 The fuller design behind this is in [pull request #113](https://github.com/theflywheel/lenspack/pull/113). What is
 built is a smaller version of it, described on this page.
 
+Tab rules are one of several controls inside Superset; all of them are listed on
+[What Lenspack enforces inside Superset](../hosts/superset/controls.md).
+
 ## What you can turn on
 
 | what | how | default |

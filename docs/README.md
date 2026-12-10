@@ -123,7 +123,8 @@ How the code is laid out and how a request moves through it.
 ### 6. Hosts
 
 - [Choose a host](hosts/README.md)
-- [Apache Superset](hosts/superset/README.md): [install](hosts/superset/install.md),
+- [Apache Superset](hosts/superset/README.md): [what it enforces](hosts/superset/controls.md),
+  [install](hosts/superset/install.md),
   [datasets and dashboards](hosts/superset/datasets-and-dashboards.md),
   [computed charts](hosts/superset/computed-charts.md), [several packs](hosts/superset/packs.md),
   [who is asking](hosts/superset/identity.md),

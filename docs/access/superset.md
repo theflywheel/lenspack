@@ -2,7 +2,8 @@
 
 This page explains what each person sees when Lenspack runs inside Superset: how their dataset access, row-level
 security and dashboard rights carry over, what happens when Lenspack cannot tell, and the one setting that turns it
-off. It is for Superset admins and security reviewers.
+off. It is for Superset admins and security reviewers. For every control on one page, tabs and edit rights included, see
+[What Lenspack enforces inside Superset](../hosts/superset/controls.md).
 
 ## The rule
 

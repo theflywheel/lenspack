@@ -220,7 +220,9 @@ Many deployments run Lenspack inside Apache Superset. There, Superset plays two 
 - **The host.** The person's Superset sign-in says who they are, and their Superset dataset access, row-level
   security and dashboard rights narrow every answer, under the same rule: when in doubt, show less.
 
-The guards above apply unchanged. The detail is in [Apache Superset](../hosts/superset/README.md),
+The guards above apply unchanged. Every control Lenspack applies there (datasets, row-level security, dashboards,
+edit rights, tabs) is listed on [What Lenspack enforces inside Superset](../hosts/superset/controls.md). The detail
+is in [Apache Superset](../hosts/superset/README.md),
 [Datasets and dashboards](../hosts/superset/datasets-and-dashboards.md) and
 [Access inside Superset](../access/superset.md).
 
