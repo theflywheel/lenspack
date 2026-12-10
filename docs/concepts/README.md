@@ -20,20 +20,18 @@ country last month" or "the 7-day average of orders".
 
 ## The ideas, in order
 
-```
-                 ┌──────────── pack (reviewed in git) ─────────────┐
-                 │ entities · joins · dimensions · measures · rules │
-                 └───────────────┬─────────────────────────────────┘
-                                 │ names every key
-   person ──► host ──► policy ──► turn ──► query ──► engine ──► source
-   (asks)    (who is    (what      (model    (keys      (checks,    (database
-             asking)    they may   + tools)  only)      compiles)   runs it)
-                         see)        │
-                                     └──► edits ──► board (widgets, filters, layout)
+```mermaid
+flowchart LR
+  pack["pack, reviewed in git<br/>entities · joins · dimensions · measures · rules"]
+  person["person<br/>asks"] --> host["host<br/>who is asking"] --> policy["policy<br/>what they may see"] --> turn["turn<br/>model + tools"]
+  turn --> query["query<br/>keys only"] --> engine["engine<br/>checks, compiles"] --> source[("source<br/>runs it")]
+  turn --> edits["edits"] --> board["board<br/>widgets, filters, layout"]
+  pack -. "names every key" .-> turn
+  pack -.-> engine
 ```
 
 1. **[Pack](packs.md).** One reviewed file that describes the shop's data. Everything the model can ask for is a
-   key in it.
+   key in it. [A pack, part by part](pack-anatomy.md) takes the shop's pack apart.
 2. **[Source](sources.md).** Where the rows live: here, a DuckDB file. The same pack can run on Postgres, ClickHouse
    or Elasticsearch.
 3. **[Entities and joins](entities.md).** Each table the pack uses is an entity with a grain ("one row per order")

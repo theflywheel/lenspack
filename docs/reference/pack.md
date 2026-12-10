@@ -1,8 +1,9 @@
 # Pack file reference
 
 This page is the full format of a pack file, the rules checked when it loads, and how the compiler reads it. It is
-for whoever writes or reviews packs. For why packs exist, read [Packs](../concepts/packs.md); for a walk-through,
-[Write a pack](../extending/write-a-pack.md).
+for whoever writes or reviews packs. For why packs exist, read [Packs](../concepts/packs.md); for one complete pack taken apart,
+[A pack, part by part](../concepts/pack-anatomy.md); for a walk-through, [Write a pack](../extending/write-a-pack.md).
+The schema itself is [`packages/kernel/pack/src/pack.ts`](../../packages/kernel/pack/src/pack.ts).
 
 A pack is one YAML or JSON document. `@lenspack/pack` checks it, and `catalogueFrom(pack)` turns it into the list of
 keys the model sees.

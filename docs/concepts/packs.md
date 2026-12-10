@@ -13,7 +13,8 @@ A pack is a YAML or JSON document. It names:
 - optional **instructions**: rules the keys cannot say, sent to the model on every turn;
 - optional **examples**: questions with the query someone checked for each.
 
-Here is the shop's pack, shortened:
+Here is the shop's pack, shortened. [A pack, part by part](pack-anatomy.md) shows it whole, annotated, with what the
+model reads from it:
 
 ```yaml
 pack: commerce
@@ -70,6 +71,6 @@ Inside a deployment, an admin can add [definitions](definitions.md) on top of th
 
 ---
 
-**Next:** [Sources](sources.md).
+**Next:** [A pack, part by part](pack-anatomy.md).
 
-**Related:** [Pack file reference](../reference/pack.md) · [Write a pack](../extending/write-a-pack.md)
+**Related:** [A pack, part by part](pack-anatomy.md) · [Pack file reference](../reference/pack.md) · [Write a pack](../extending/write-a-pack.md)

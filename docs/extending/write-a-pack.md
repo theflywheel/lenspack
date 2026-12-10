@@ -3,7 +3,8 @@
 This page covers the choices you make when writing a pack for a database of your own, with short fragments for a
 made-up billing database. It is for developers and analysts who know their data. To learn by doing first, follow
 [Tutorial: build a pack from scratch](../getting-started/tutorial.md), which runs end to end on data that ships with
-the repository. The ideas behind each step are in [Concepts](../concepts/README.md); every key is in the [Pack file
+the repository. A complete pack, annotated, is in [A pack, part by part](../concepts/pack-anatomy.md). The ideas behind each step are in
+[Concepts](../concepts/README.md); every key is in the [Pack file
 reference](../reference/pack.md).
 
 The aim: a new pack takes under an hour, and nothing under `packages/` changes. If you find yourself editing the

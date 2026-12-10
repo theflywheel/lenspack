@@ -17,6 +17,11 @@ brought it.
   are still needed, how to [build a suite](docs/evals/build-a-suite.md) for your own data, and every
   [failure mode](docs/evals/failure-modes.md) found so far with its fix and the eval that catches it. The architecture,
   query, turn and policy pages now have diagrams. Nothing to change to upgrade.
+- **Docs: a pack, part by part, and links to the code.** [A pack, part by part](docs/concepts/pack-anatomy.md) takes the
+  commerce pack apart: a diagram of its tables, the whole file annotated, what each part becomes for the model and
+  for the compiler, the exact text the model reads, and the code that reads each part. The query, turn, evals and
+  safety pages now link the files behind each step, and the concepts overview has a diagram. Nothing to change to
+  upgrade.
 
 ### 8 December 2026
 
