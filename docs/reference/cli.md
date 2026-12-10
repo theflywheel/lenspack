@@ -62,7 +62,7 @@ Run from a clone, after `pnpm install`.
 
 ---
 
-**Next:** [Stream parts](stream-parts.md).
+**Next:** [The model's tools](tools.md).
 
 **Related:** [Configuration reference](config.md) · [Deploying](../operating/deploying.md) ·
 [MCP server](../hosts/mcp.md)

@@ -11,6 +11,9 @@ brought it.
 
 ### 10 December 2026
 
+- **Docs: the model's tools.** [The model's tools](docs/reference/tools.md) lists every tool the chat model can call,
+  what each does, when it is offered (always, by edit right, tabs, personal dashboards, clarify, `run_sql`) and the file
+  it lives in. Nothing to change to upgrade.
 - **Docs: how the chat changes a dashboard.** [Letting a model change a dashboard](docs/architecture/safe-editing.md)
   is the edit side in one page, next to the query side: the ten operations, the checks, placement, who may edit, the
   reviewer, undo, and what changes inside Superset. Nothing to change to upgrade.
