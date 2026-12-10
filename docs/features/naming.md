@@ -17,7 +17,7 @@ everywhere they meet the assistant:
 - the admin panel's tabs and the Superset settings page, which say "the assistant" where they once said Lenspack;
 - messages from the server, such as refusals and errors, which say "the assistant" too;
 - the assistant itself: it calls itself by this name only. Asked what it is, what it runs on, who made it or which
-  model it uses, it gives this name, says it is the assistant for these dashboards, and names no product, company
+  model it uses, it gives this name and says it is the assistant for these dashboards. It names no product, company
   or model behind it.
 
 Superset's menu entry and settings page heading take the name too (see [Superset](#superset) below).
@@ -49,7 +49,7 @@ Every field is optional.
   Once you set it, that label is used in every language, unless a language has its own under `i18n`.
 - **i18n** gives one language its own name or label. It wins over the general ones for that language only.
 - **icon** is an `https://` address, a path on the same site (`/static/mark.png`), or a small image written into
-  the config as a `data:image/…;base64,…` value (PNG, JPEG, GIF, WebP or SVG, at most 32 KB).
+  the config as a `data:image/…;base64,…` value. That image may be PNG, JPEG, GIF, WebP or SVG, at most 32 KB.
 - **poweredBy** shows a small "Powered by Lenspack" line under the chat when the assistant has another name.
   It links to the project. Set it to `false` to leave it out. While the name is Lenspack the line never shows.
 
@@ -113,15 +113,15 @@ menu entry and heading take the first of these that is set:
 2. `LENSPACK_BRAND_NAME` in Superset's own environment;
 3. the name the assistant's server uses: its `brand.name` from the config, the environment, or the admin panel.
 
-Without any of them, they say "AI assistant". So one setting is enough: set the name on the assistant's server
-(in its config, its environment or the admin panel), and Superset's menu follows it within five minutes, and the
-settings page at once. Set it on Superset's side only if Superset's menu should say something else. The page stays
+Without any of them, they say "AI assistant". So one setting is enough: set the name on the assistant's server,
+in its config, its environment or the admin panel. Superset's menu follows it within five minutes, and the settings
+page at once. Set it on Superset's side only if Superset's menu should say something else. The page stays
 at `/ai-assistant/`. See [The settings page](../hosts/superset/settings.md).
 
 Browsers reach the assistant through Superset at `/lenspack/…`. To keep the product's name out of addresses too,
 set `LENSPACK_PATH` in Superset's environment, for example `LENSPACK_PATH=/assistant`; the button, the chat and
 the admin panel then live at `/assistant/…`. It must be a plain path of its own, not `/` and not one of Superset's
-(such as `/api`, `/superset`, `/static` or `/login`); anything else keeps `/lenspack`, with a warning in Superset's
+(such as `/api`, `/superset`, `/static` or `/login`). Anything else keeps `/lenspack`, with a warning in Superset's
 log. The assistant's server needs no change: it learns the path from each request.
 
 ---

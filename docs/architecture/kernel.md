@@ -92,8 +92,8 @@ Two moves are planned, and new work should fit them:
 
 - **The turn moves into `agent`** as one function (`runTurn`), with a mode for questions and a mode for edits.
   Today the turn lives in the standalone server's package. See [The life of a turn](life-of-a-turn.md).
-- **Policy becomes a document** of its own, versioned like a pack or a board, holding rules, rights and per-role
-  feature grants, loaded by every host and edited from the admin panel. The engine's `Capabilities` splits into
+- **Policy becomes a document** of its own, versioned like a pack or a board. It holds rules, rights and per-role
+  feature grants, is loaded by every host and is edited from the admin panel. The engine's `Capabilities` splits into
   what the source can compute, what the board's host can store, and what the deployment allows.
 
 ---

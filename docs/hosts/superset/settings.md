@@ -86,7 +86,7 @@ undoing someone else's change:
 
 - **Every settings answer says the revision it is at**, as `revision` in `GET /_superset/settings` and as the `ETag`
   header (`"settings-12"`). Send it back as `If-Match` with a change. If what you change was changed after that
-  revision, the change is refused with `409`, nothing is changed, and the answer says what changed, who changed it and
+  revision, the change is refused with `409` and nothing is changed. The answer says what changed, who changed it and
   when, with the settings as they are now in `current`:
 
   ```json
@@ -97,18 +97,30 @@ undoing someone else's change:
   A change to something nobody else changed goes through, even on an older revision. A change sent without
   `If-Match` also goes through, as before: the last change wins. Scripts should send `If-Match` too.
 - **The admin pages always send it**, and on a refusal they show the values as they are now and say who changed them.
-  While open, they ask `GET …/settings/revision` every 30 seconds and whenever they come back into view, and draw the
-  tab again when something changed, or, while you are typing in it, say so with a **Reload** button.
+  While open, they ask `GET …/settings/revision` every 30 seconds and whenever they come back into view. When something
+  changed, they draw the tab again. While you are typing in it, they say so with a **Reload** button instead.
 
-The same holds for every settings route: the switches, voice, language, saved answers, the queue, the name, telemetry,
-the query limits, personal-dashboard limits, the edit scope, the tab rules, who is an admin or a user, the review's settings on the admin panel, and the
-pack, whose `ETag` is its version (`"pack-3"`; see [Changing the pack while it runs](pack-runtime.md)).
+The same holds for every settings route:
+
+- the switches, voice and language;
+- saved answers and the queue;
+- the name and telemetry;
+- the query limits and personal-dashboard limits;
+- the edit scope and the tab rules;
+- who is an admin or a user;
+- the review's settings on the admin panel;
+- the pack, whose `ETag` is its version (`"pack-3"`; see [Changing the pack while it runs](pack-runtime.md)).
 
 ## Switches
 
 Every switch from [Feature switches](../../operating/switches.md) applies in Superset. In the `features` part of
-`GET /_superset/settings`, `defaults` is what the deployment says without the admin, `source` is `default`,
-`config`, `env` or `settings` per switch, and `options` gives each switch's label and help text. The page can turn
+`GET /_superset/settings`:
+
+- `defaults` is what the deployment says without the admin;
+- `source` is `default`, `config`, `env` or `settings` per switch;
+- `options` gives each switch's label and help text.
+
+The page can turn
 back on a switch the environment set off; `null` hands it back to the environment.
 
 The `overlay`, `spaceHold`, `languageMenu`, `markdown`, `inPlaceRefresh` and `newChat` switches are enforced by

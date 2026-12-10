@@ -246,7 +246,7 @@ Generated from the schema by `pnpm docs:keys`; the text above is written by hand
 
 The Superset host's config. Most keys can be left out for their environment variable, then the default. The
 "runtime?" column says whether an admin can change the key while the server runs, on the settings routes or with an
-admin API key; see [What can change without a redeploy](../hosts/superset/runtime.md). "Narrows only" keys are the
+admin API key. See [What can change without a redeploy](../hosts/superset/runtime.md). "Narrows only" keys are the
 deployment's data boundary: a change there may make it narrower, never wider than this file sets it.
 
 | key | default | what it is | runtime? |
@@ -298,8 +298,11 @@ deployment's data boundary: a change there may make it narrower, never wider tha
 
 ## Environment variables
 
-In the "wins" column: **over the file** means the variable beats the config file's key; **fallback** means it is
-read only when the file leaves the key out; **only source** means there is no key in the file.
+In the "wins" column:
+
+- **over the file** means the variable beats the config file's key;
+- **fallback** means it is read only when the file leaves the key out;
+- **only source** means there is no key in the file.
 
 | variable | read by | what it does | wins | runtime? |
 |---|---|---|---|---|

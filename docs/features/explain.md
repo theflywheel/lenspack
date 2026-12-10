@@ -1,7 +1,7 @@
 # How this was worked out
 
-This page explains the line under every chat answer that shows where its numbers came from: what it shows, who
-sees it, where it is kept and how to switch it. It is for anyone who reads answers, and for auditors.
+This page explains the line under every chat answer that shows where its numbers came from. It covers what it
+shows, who sees it, where it is kept and how to switch it. It is for anyone who reads answers, and for auditors.
 
 Every chat answer that read data has one more line under it: **How this was worked out**. It opens to show
 each data call the answer made, in the order made:
@@ -69,13 +69,13 @@ answer · numbers read at …".
 labels. Each says whether the answer used it: "applied" when every data call in the answer was filtered on that
 field, otherwise "not applied to these numbers". That tells a viewer looking at one area's dashboard when the
 answer is about everywhere. The serve UI sends the board's filters with each question. The Superset panel sends
-them when the page that mounts it passes a `selections` function; the overlay on Superset's own dashboards does
+them when the page that mounts it passes a `selections` function. The overlay on Superset's own dashboards does
 not read Superset's filter bar yet, so there the card shows no dashboard filters. The chat does not add the picks
 to its queries by itself yet, so a pick is "applied" only when the question asked for the same filter.
 
-**Checks on the reply** have a place on the same card. A check made in code, such as "every number in the reply
-appears in a data call's result", reads the full results of the turn's calls, not the shortened card, and adds
-its verdict to the card's `checks`.
+**Checks on the reply** have a place on the same card. A check made in code reads the full results of the turn's
+calls, not the shortened card. An example is "every number in the reply appears in a data call's result". The
+check adds its verdict to the card's `checks`.
 
 ## Who sees it
 

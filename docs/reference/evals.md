@@ -11,11 +11,16 @@ There are three kinds, all in `evals/`.
 
 ## Board building: `pnpm eval`
 
-Scores models on board-building tasks: a pack seeded into an in-memory DuckDB, the same `boardTools()` and system
-prompt the chat uses, and a fresh copy of the starting board per task. Each task has a check on the resulting board
-or the reply (`evals/tasks.ts`). The tasks cover what matters for this design: naming a key that exists, recovering
-from a typo through the nearest key, recovering from a fan-out refusal by switching measure, several edits in one
-turn, layout intent, and answering a question with a real number.
+Scores models on board-building tasks. Each run uses a pack seeded into an in-memory DuckDB, the same `boardTools()`
+and system prompt the chat uses, and a fresh copy of the starting board per task. Each task has a check on the resulting board
+or the reply (`evals/tasks.ts`). The tasks cover what matters for this design:
+
+- naming a key that exists;
+- recovering from a typo through the nearest key;
+- recovering from a fan-out refusal by switching measure;
+- several edits in one turn;
+- layout intent;
+- answering a question with a real number.
 
 ```bash
 LENSPACK_LLM_PROVIDERS='[{"name":"…","baseUrl":"…","apiKey":"…","model":"…"}]' pnpm eval
@@ -36,7 +41,7 @@ whether the reply narrated its reasoning. Results land in `evals/results/<timest
 Scores answers rather than tool use. A suite (a YAML file) lists questions in a user's words, what a right query
 looks like, and where the true answer comes from: SQL run straight against the database, never through Lenspack,
 frozen in a truth file. Each question gets one real chat turn through a real server (the production prompt, tools,
-step limit and metering), from a fresh copy of the seed board, and nothing is written to the deployment.
+step limit and metering), from a fresh copy of the seed board. Nothing is written to the deployment.
 
 ```bash
 pnpm eval:suite --suite evals/suites/commerce.yaml --stub              # the runner itself: no model, no spend

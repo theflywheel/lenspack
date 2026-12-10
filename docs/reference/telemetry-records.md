@@ -130,7 +130,7 @@ and translated into English, French, Portuguese and Hindi.
 - **A new metric** is a widget on the usage pack's `telemetry` board (`packs/usage/boards/telemetry.json` in the
   server package). If it needs a new base measure, add it to `packs/usage/pack.yaml` as a count, sum, distinct count
   or percentile, and leave rates and averages to the widget's compute step. If it reads a new record field, add the
-  column to the usage source (`usage-source.ts`); the column's entry there names the record field it comes from, so
+  column to the usage source (`usage-source.ts`). The column's entry there names the record field it comes from. So
   the widget says which switch it needs when that field is off. A metric is never stored.
 
 ## The checklist
@@ -179,8 +179,8 @@ Each row is one field, and has:
 `format`, and a comparison when the widget asks one. No row carries the words of a question; a user name only for an
 admin with the usage right.
 
-When a widget reads a field that is not recording, its data has no figures, an `error` for any caller that only
-reads errors, and a `notice` that a renderer shows instead:
+When a widget reads a field that is not recording, its data has no figures. It carries an `error` for any caller
+that only reads errors, and a `notice` that a renderer shows instead:
 
 ```json
 {
@@ -194,7 +194,7 @@ reads errors, and a `notice` that a renderer shows instead:
 ```
 
 `action` is absent when nothing on the page can fix it; the link is `#settings` when a feature switch owns the field.
-Which fields a widget reads is found from the usage pack: each column a measure, dimension or filter reads, and each
+Which fields a widget reads is found from the usage pack. Each column a measure, dimension or filter reads, and each
 event a measure counts, is matched to the field that fills it.
 
 ## Older settings

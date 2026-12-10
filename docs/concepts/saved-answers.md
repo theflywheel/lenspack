@@ -14,18 +14,25 @@ So Lenspack keeps a **plan** for each question it answered well, with the reply 
 written from. When the same question comes in again, it runs the plan on today's data and puts today's numbers
 into the saved reply. **The numbers are always read fresh.** Only the work of deciding what to read is reused.
 
-The same goes for edits: a change to a board that was made and accepted before is made again without the model
-when someone asks for it on a board in the same state.
+The same goes for edits. Someone may ask for a change that was made and accepted before, on a board in the same
+state. The change is then made again without the model.
 
 ## The safety rule
 
 **A saved answer is only ever given to someone with the same access.** Two people can ask the same words and be
-entitled to different answers. So every saved answer carries a fingerprint of the access it was made under (the
-tenant, the row filters, the keys and tables hidden), and its queries run again under the asking person's own
+entitled to different answers. So every saved answer carries a fingerprint of the access it was made under: the
+tenant, the row filters, the keys and tables hidden. Its queries run again under the asking person's own
 access. Someone who may see one country is never given a number counted over all of them.
 
-A saved answer is also tied to whether the person may edit the board, the pack and its definitions, the assistant's
-instructions, the board's filters, the reader's filter picks and their language. Change any of these and the question is answered afresh.
+A saved answer is also tied to:
+
+- whether the person may edit the board;
+- the pack and its definitions;
+- the assistant's instructions;
+- the board's filters;
+- the reader's filter picks and their language.
+
+Change any of these and the question is answered afresh.
 
 ## What the person sees
 

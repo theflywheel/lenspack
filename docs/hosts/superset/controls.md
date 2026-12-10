@@ -1,7 +1,7 @@
 # What Lenspack enforces inside Superset
 
-This page lists every control Lenspack applies when it runs inside Superset, on one page: who may use the chat, which
-data and dashboards they reach, what the chat may change, and how much it may cost. Each row links to the page with
+This page lists every control Lenspack applies inside Superset: who may use the chat, which data and dashboards they
+reach, what the chat may change, and how much it may cost. Each row links to the page with
 the detail. It is for Superset admins, security reviewers and anyone setting up a deployment.
 
 ## Two layers
@@ -97,7 +97,7 @@ See [What can change without a redeploy](runtime.md) and [The boundary narrows o
 - **A tab rule it can't check**: before saving a layout, Lenspack checks that every protected tab is as Superset has
   it now, and refuses the save if not.
 
-## The one switch that removes all this
+## Turning it off: `hostPolicy: off`
 
 `hostPolicy: off` makes every answer use Lenspack's own Superset account: anyone signed in reads every listed dataset
 in full, with no row-level security. Lenspack warns at every start while it is on. See

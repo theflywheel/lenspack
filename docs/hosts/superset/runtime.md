@@ -3,7 +3,7 @@
 This page lists every option of a Superset deployment and says whether an admin can change it while the server runs.
 It is for admins of a deployment whose `superset.yaml` and environment they can't change quickly: the deploy config
 sits in another team's repository, or nobody has access to the server. On such a deployment the admin pages and the
-[admin API key](../../access/admin-api.md) are the only way in, so every option that is a choice, not a secret, can be
+[admin API key](../../access/admin-api.md) are the only way in. So every option that is a choice, not a secret, can be
 changed there.
 
 ## How it works
@@ -81,9 +81,14 @@ A bad value is refused with `400` and the reason, and nothing changes.
 
 ## The boundary narrows only
 
-The deployment's data boundary is what the assistant may read and for whom: the datasets, the filters every answer
-carries (`scope`), the dashboards it is on, whether each person's own Superset access applies (`hostPolicy`,
-`accessFallback`), who may change dashboards through it (`editPolicy`), and who administers and uses it (`auth`).
+The deployment's data boundary is what the assistant may read and for whom. It is made of:
+
+- the datasets;
+- the filters every answer carries (`scope`);
+- the dashboards it is on;
+- whether each person's own Superset access applies (`hostPolicy`, `accessFallback`);
+- who may change dashboards through it (`editPolicy`);
+- who administers and uses it (`auth`).
 
 **On a running server, the boundary can be made narrower, never wider than the deploy config.** You can keep fewer
 datasets, add a filter, keep fewer dashboards, turn each person's own Superset access on, or keep fewer roles, owners
@@ -116,16 +121,17 @@ curl -s -X PUT -H "$AUTH" -H 'content-type: application/json' -d '{"datasets": n
 
 - A value that would widen the boundary is refused with `400` and the reason, and nothing changes. So is one that
   isn't a field's shape.
-- A change to the datasets or the scope has the pack built again over them and checked like any change to the pack. If
-  the new pack has a problem the old one didn't (a filter on a column it doesn't have, an example question on a dataset
-  no longer kept), the change is refused with the problems, and nothing changes. If it passes, it is in force from
+- A change to the datasets or the scope has the pack built again over them and checked like any change to the pack. The
+  new pack may have a problem the old one didn't, such as a filter on a column it doesn't have, or an example question
+  on a dataset no longer kept. Then the change is refused with the problems, and nothing changes. If it passes, it is in force from
   the next question, and saved answers made under the old scope are no longer reused.
 - The other fields apply from the next request.
 - An admin API key works under any access mode, so narrowing the access never locks out the key that made the change.
 - Each change is audited as `settings boundary`, with who made it. `GET /_superset/settings` shows `boundary`: the
   deploy config's, the narrowing and the boundary in force.
-- The narrowing is kept in `settings.json` and applied again at start. If the deploy config changed so that part of it
-  no longer narrows (a dataset it no longer lists), that part is set aside, said in the log and in `notApplied`.
+- The narrowing is kept in `settings.json` and applied again at start. The deploy config may change so that part of
+  the narrowing no longer narrows (a dataset it no longer lists). That part is then set aside, and said in the log and in
+  `notApplied`.
 
 ## The audit log's floor
 

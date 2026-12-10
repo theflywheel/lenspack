@@ -41,10 +41,11 @@ The plugin adds:
   to the people the assistant calls admins (see [The menu entry](../../features/admin-panel.md#the-menu-entry));
 - `GET /api/v1/lenspack/identity-key` and `POST /api/v1/lenspack/bootstrap`, which the Lenspack server calls on
   start to fetch the signing key and to make its own account;
-- `GET /api/v1/lenspack/access?user=&datasets=&dashboards=`, which the server calls for each user's Superset access:
-  whether they may read each dataset and its row-level security clauses, whether they may open each dashboard, and,
-  with dashboard roles on, which datasets they may read only on each dashboard (see
-  [Access inside Superset](../../access/superset.md));
+- `GET /api/v1/lenspack/access?user=&datasets=&dashboards=`, which the server calls for each user's Superset access
+  (see [Access inside Superset](../../access/superset.md)). It answers:
+  - whether they may read each dataset, and its row-level security clauses;
+  - whether they may open each dashboard;
+  - with dashboard roles on, which datasets they may read only on each dashboard;
 - `GET /api/v1/lenspack/version`, Superset's version, read by the server on start (admins and its own account);
 - a fix for Flask-AppBuilder (4.x in Superset 5, 5.x in Superset 6.1), whose list endpoints share filters between
   concurrent requests;
@@ -89,7 +90,7 @@ datasets and overlay do is in [Datasets and dashboards](datasets-and-dashboards.
 **Naming datasets.** Prefer table names (`orders`, or `schema.table` when two schemas hold the same name): they stay
 the same when Superset is set up again, and ids do not. A dataset's id is in the address when you open it from
 Superset's dataset list (`datasource_id=12`). A name that matches nothing, or more than one dataset, stops the server
-at start with a message saying which. A chart whose dataset is not listed stays on its dashboard as Superset's own: the
+at start with a message saying which. A chart whose dataset is not listed stays on its dashboard as Superset's own. The
 chat can move, resize or remove it but not change it, and cannot answer questions from that dataset.
 
 ## 3. Run the server
@@ -148,8 +149,8 @@ does the same.
 
 It is the same server runtime as `lenspack serve` (models, metering, budget, audit, `/healthz`, a clean exit on
 SIGTERM), with Superset as its host. On Kubernetes, point the readiness probe at `/readyz` and the liveness probe at
-`/healthz`. If Superset is not up yet, or refuses Lenspack's sign-in, the server keeps trying (up to once a minute)
-and stays up, not ready, until Superset answers and gives it the identity key; it does not exit and restart (see
+`/healthz`. Superset may not be up yet, or may refuse Lenspack's sign-in. The server then keeps trying (up to once a minute)
+and stays up, not ready, until Superset answers and gives it the identity key. It does not exit and restart (see
 [Health and shutdown](../../operating/deploying.md#health-and-shutdown)).
 
 **Who is an admin, and who may use it.** By default Superset's admins run the assistant and everyone signed in may use
@@ -157,9 +158,9 @@ it. On a shared Superset, name the admins or give them a password, and choose us
 [Who can use and administer the assistant](../../access/admin-access.md).
 
 **Its own Superset account.** On first start the server signs in once as a Superset admin
-(`SUPERSET_ADMIN_USERNAME`, default `admin`, and `SUPERSET_ADMIN_PASSWORD`) and calls the plugin's bootstrap route,
-which makes the `lenspack` user with the Admin role (it edits dashboards it does not own, which Superset allows only
-owners and admins). The generated password stays in `superset-account.json` (mode 600) in the state directory;
+(`SUPERSET_ADMIN_USERNAME`, default `admin`, and `SUPERSET_ADMIN_PASSWORD`). It calls the plugin's bootstrap route,
+which makes the `lenspack` user with the Admin role. It needs that role because it edits dashboards it does not own,
+which Superset allows only owners and admins. The generated password stays in `superset-account.json` (mode 600) in the state directory;
 after that the admin password can be removed. `LENSPACK_SUPERSET_PASSWORD` (with `superset.username`) uses an
 account you manage instead.
 
@@ -170,12 +171,12 @@ settings page says where the key came from.
 ## 4. Check it
 
 Open a dashboard in Superset: the **Ask Lenspack** button appears on it. The server's log says it made its Superset
-account (first start only), prints Superset's version and the map style it will use (`Superset 6.1.0; maps drawn on
+account (first start only). It prints Superset's version and the map style it will use (`Superset 6.1.0; maps drawn on
 …`), and gives one warning line for anything in a dataset it left out. If the button is missing or the chat does not
 open, see [Installing in Superset](../../operating/troubleshooting.md#installing-in-superset).
 
 The chat opens as a floating window or as a side panel; the gear chooses. The window opens at the top right, below
-Superset's menu bar: drag it by its header, and resize it with the grip in its bottom-left corner or from its left
+Superset's menu bar. Drag it by its header. Resize it with the grip in its bottom-left corner, or from its left
 and top edges. Size and position are remembered per browser.
 
 ## Superset under a path

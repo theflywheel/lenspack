@@ -16,9 +16,11 @@ deploying, upgrading, privacy and fixing problems. It is for operators.
 | [Upgrading](upgrading.md) | moving to a new release, and package renames |
 | [Troubleshooting](troubleshooting.md) | common problems and what to check |
 
-Before letting other people use a deployment, check three things: a sign-in that names people (see
-[Sign-in](../access/sign-in.md)), a daily budget (see [Costs](costs.md#a-budget)), and a read-only database role for
-every source (see [SQL databases](../sources/sql.md#the-guards-belong-to-the-driver)).
+Before letting other people use a deployment, check three things:
+
+- a sign-in that names people (see [Sign-in](../access/sign-in.md));
+- a daily budget (see [Costs](costs.md#a-budget));
+- a read-only database role for every source (see [SQL databases](../sources/sql.md#the-guards-belong-to-the-driver)).
 
 ---
 

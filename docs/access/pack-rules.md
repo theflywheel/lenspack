@@ -2,8 +2,8 @@
 
 This page covers the rules a deployment writes in `lenspack.yaml` to decide who may open each pack, which of its keys
 they may use, and which rows. A rule can match a user, a role or an identity attribute. It is for operators of the
-standalone server, and for Superset deployments with [several packs](../hosts/superset/packs.md#who-may-use-a-pack),
-where the same rules match Superset roles and users (`access:` in `superset.yaml`), on top of Superset's own access
+standalone server, and for Superset deployments with [several packs](../hosts/superset/packs.md#who-may-use-a-pack).
+There the same rules match Superset roles and users (`access:` in `superset.yaml`), on top of Superset's own access
 (see [Access inside Superset](superset.md)).
 
 ## Writing rules
@@ -43,7 +43,7 @@ What a rule grants:
 - `hide` names dimensions and measures the caller may not use; `only` names the ones they may. A measure computed from a
   hidden one (derived, or a per-level measure) is hidden with it. A key the pack does not have stops the server at
   startup, so a typo cannot leave a key showing.
-- A measure over the same column as a hidden dimension is not hidden by itself: a distinct count of it is an aggregate,
+- A measure over the same column as a hidden dimension is not hidden by itself. A distinct count of it is an aggregate,
   but a `min` or `max` of a text column returns its values. Hide such measures too, or prefer `only`.
 - `scope` adds row filters to every query the caller runs, like the row scope a sign-in gives the caller. It may filter
   on a hidden key: the server set it, not the caller.
@@ -79,7 +79,7 @@ access:
 ## Rules only narrow
 
 A rule never gives a caller more than the host already does. Its row filters are added to the pack's own and to the
-ones the sign-in gives (a token's `scope`, a tenant); its hidden keys are added to any the host keeps. The decision is
+ones the sign-in gives (a token's `scope`, a tenant). Its hidden keys are added to any the host keeps. The decision is
 made in one place, Lenspack's policy, for every host.
 
 ## Where it is enforced
@@ -92,16 +92,17 @@ compiled or run over a hidden key. On top of that, everything that describes the
   and suggestions in refusals;
 - the chat model's prompt (catalogue and the pack's examples) and its `list_metrics` tool; `run_sql` is refused for such
   a caller, as raw SQL does not pass through the pack;
-- the pack file (`GET /api/<pack>/pack`), which is refused to a caller with any hidden key, and the compiled statement,
-  which reads like it: explain leaves it out, and so do the chat's `query` and `explain` tools.
+- the pack file (`GET /api/<pack>/pack`), which is refused to a caller with any hidden key;
+- the compiled statement, which reads like the pack file: explain leaves it out, and so do the chat's `query` and
+  `explain` tools.
 
 A board that has a widget on a hidden key still opens, for shared boards and for a copy of one:
 
 - that widget draws as "not available to you", and the rest as usual;
-- a widget filter or a board filter's default selection on a hidden key keeps its key, and shows its value as
-  `(hidden)`, in every board config and version sent to such a caller;
+- a widget filter or a board filter's default selection on a hidden key keeps its key. Its value shows as
+  `(hidden)` in every board config and version sent to such a caller;
 - that is the only view of the board such a caller gets. A copy they make stores it (the value is not saved under
-  their name), and the chat model's prompt, its tools' results and the reviewer read the board the same way;
+  their name). The chat model's prompt, its tools' results and the reviewer read the board the same way;
 - titles and text widgets are shown as their authors wrote them.
 
 Hidden keys are kept from use, not secret as names: a widget error names its key, and explain answers a hidden key

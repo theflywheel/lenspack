@@ -5,9 +5,15 @@ undone. It is for people who build dashboards and for admins deciding who may.
 
 ## Change a board by asking
 
-"Add a KPI of revenue for the last 30 days at the top." "Make the country chart a pie." "Move the orders table
-below the trend." "Add a filter by channel." The assistant turns each request into
-[edit operations](../concepts/boards.md#changed-only-by-edit-operations), and each one is checked against the pack
+Ask for a change in plain words:
+
+- "Add a KPI of revenue for the last 30 days at the top."
+- "Make the country chart a pie."
+- "Move the orders table below the trend."
+- "Add a filter by channel."
+
+The assistant turns each request into
+[edit operations](../concepts/boards.md#changed-only-by-edit-operations). Each one is checked against the pack
 and the source before it lands. A refused operation comes back with the reason and the nearest key, and the
 assistant tries again or explains.
 
@@ -21,7 +27,7 @@ Edits can also come from:
 ## Who may edit
 
 A person who may only view a board can still ask questions. The edit tools then refuse, and the assistant says
-why. Its instructions say so from the start of the turn: it cannot change this dashboard for this person, and it
+why. Its instructions say so from the start of the turn: it cannot change this dashboard for this person. It
 never offers or suggests a change (no "you can remove the filter"). Who may edit is decided by the host:
 
 - **in Superset**, whoever Superset lets edit that dashboard (its owners and admins), by default;
@@ -40,9 +46,13 @@ model call. It compares the change with the request and with the board before it
   claims what the query does not do, a required filter missing, the wrong widget changed.
 - **minor**: worth a sentence, not a fix.
 
-**When a turn is reviewed.** When the board gained a version, or when it gained none but the reply may say it did:
-the model tried an edit that was refused, or its reply says it added, removed, renamed or moved something, in any of
-the chat's languages. A question answered with no edit is not reviewed.
+**When a turn is reviewed.** A turn is reviewed when the board gained a version. It is also reviewed when the board
+gained none but the reply may say it did:
+
+- the model tried an edit that was refused; or
+- its reply says it added, removed, renamed or moved something, in any of the chat's languages.
+
+A question answered with no edit is not reviewed.
 
 **What happens next.** A material finding gets one fix round on the escalation model (the builder, when no
 [role](../operating/models.md#roles) names one), then a second check. If the change is still wrong, nothing from the
@@ -82,13 +92,13 @@ from the board as the first left it. See [Busy hours](busy-hours.md).
 
 ## When the reply is cut off
 
-A reply can be cut off on its way to the browser after the change was already made: a phone moving between networks
-drops the connection, a proxy gives up, Lenspack restarts. The chat panel then finds out what happened before it offers
+A reply can be cut off on its way to the browser after the change was already made. A phone moving between networks
+drops the connection, a proxy gives up, or Lenspack restarts. The chat panel then finds out what happened before it offers
 to ask again:
 
-- Each question goes with a key the panel makes. Lenspack keeps what the turn did under that key for 12 hours: the
-  board's version before and after, the widgets it added, removed or changed by title, what it queried, and its
-  reply. The panel keeps the key with the reply, so later questions in the same chat are told what each earlier reply
+- Each question goes with a key the panel makes. Lenspack keeps what the turn did under that key for 12 hours. That
+  covers the board's version before and after, the widgets it added, removed or changed by title, what it queried,
+  and its reply. The panel keeps the key with the reply, so later questions in the same chat are told what each earlier reply
   was based on (see [Answering](answering.md#follow-ups-and-new-chats)).
 - On a cut-off reply the panel asks Lenspack about the key. If the turn changed the dashboard, the panel says so,
   for example "Your change was made: removed “Stock by product”. The connection dropped before the reply finished.",
@@ -99,22 +109,22 @@ to ask again:
   after all, Lenspack answers from what it did and makes no change twice.
 
 When someone asks about a widget that is no longer on the board, the assistant can say what happened to it. Each turn
-is told which widgets were removed in the last week, in which version, when and by whom, and `list_versions` names the
+is told which widgets were removed in the last week, in which version, when and by whom. `list_versions` names the
 widgets each version added or removed by title. So it answers "That chart was removed at 10:15 (v3) in this chat. If
 you still see it, reload the page." rather than "There is no such chart."
 
 ## Superset specifics
 
-Inside Superset, every change is sent to Superset before it counts, and a change Superset refuses is undone. A
-chart Lenspack cannot express exactly, or whose dataset the pack does not read, is kept as Superset's: the assistant
-can move, resize or remove it, but not rewrite it, and it says which of the two is the reason. On a dashboard where
+Inside Superset, every change is sent to Superset before it counts, and a change Superset refuses is undone. Some
+charts are kept as Superset's: those Lenspack cannot express exactly, and those whose dataset the pack does not read.
+The assistant can move, resize or remove such a chart, but not rewrite it. It says which of the two is the reason. On a dashboard where
 every chart reads data the pack does not have, the assistant first says that the dashboard's data isn't connected to
-it (see [Datasets and dashboards](../hosts/superset/datasets-and-dashboards.md#dashboards-are-boards)). On a dashboard with tabs or columns, charts inside tabs are read, the assistant is told which tab the
-viewer has open, and widgets are added, resized, removed and restored in place inside their tab. Moving a widget on
+it (see [Datasets and dashboards](../hosts/superset/datasets-and-dashboards.md#dashboards-are-boards)). On a dashboard with tabs or columns, charts inside tabs are read. The assistant is told which tab the
+viewer has open. Widgets are added, resized, removed and restored in place inside their tab. Moving a widget on
 such a dashboard is refused: move it in Superset.
 
-After every change the chat makes, the open page is brought in step with the saved dashboard without a reload: the
-dashboard is redrawn in place, and a removed chart goes, a new one appears. The panel then compares the charts the page
+After every change the chat makes, the open page is brought in step with the saved dashboard without a reload. The
+dashboard is redrawn in place: a removed chart goes, and a new one appears. The panel then compares the charts the page
 draws with the dashboard Superset saved. If the page still draws a chart the saved dashboard no longer has, it reloads
 the page instead, keeping the chat open and the tab the viewer had open. Superset's own "Refresh dashboard" doesn't do
 this: it asks each chart for its data again, and a removed chart still answers, so it stays on the page until a reload.

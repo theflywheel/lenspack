@@ -19,8 +19,8 @@ The `lenspack` command comes from `@lenspack/serve` (and is the image's entry po
 
 `serve` reads the port from `--port`, then `port:` in the config, then `PORT`, then 8787. It listens on `--host`, then
 `host:`, then `0.0.0.0` when a sign-in is set and `127.0.0.1` when `auth: { kind: none }`. With `auth: { kind: none }`
-set by `LENSPACK_AUTH` over a config's own sign-in, only `--host` moves it off this machine, and it warns at start that
-anyone who reaches it may read and edit every board.
+set by `LENSPACK_AUTH` over a config's own sign-in, only `--host` moves it off this machine. It then warns at start
+that anyone who reaches it may read and edit every board.
 
 ## <a id="lenspack-mcp"></a>`lenspack-mcp`
 

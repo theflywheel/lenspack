@@ -1,14 +1,14 @@
 # What Lenspack is
 
 Lenspack is an open-source assistant for dashboards. People ask questions and change dashboards in plain words,
-inside Apache Superset or Lenspack's own app, and every number comes from definitions your team reviewed, never from
+inside Apache Superset or Lenspack's own app. Every number comes from definitions your team reviewed, never from
 SQL a model wrote.
 
 This page tells the story behind that: the problem, how it works, how it holds, and who it is for. Read it first if
 you are deciding whether Lenspack fits your team. The [live demo](https://lenspack.proto.theflywheel.in) shows it
 working.
 
-Its motto is **a dashboard is data, not code**: a dashboard is a small document, and a model changes it only by naming
+Its motto is **a dashboard is data, not code**. A dashboard is a small document. A model changes it only by naming
 keys your team declared, such as `revenue`, `country` and `orders`.
 
 ## The problem
@@ -101,7 +101,7 @@ a reviewer that checks edits, an admin panel for definitions and open questions,
 
 ## Six shapes of data, one renderer
 
-Each example pack stresses a different side of the design. Each is made-up data that seeds in seconds, and together
+Each example pack stresses a different side of the design. Each is made-up data that seeds in seconds. Together
 they are the test suite: every example board runs on every supported SQL database in CI, and the results must
 match. One pack also runs on Elasticsearch.
 
@@ -146,7 +146,7 @@ The safety model in full: [Why the model cannot break things](../architecture/sa
 
 ## Who it is for
 
-- **Teams that run dashboards for others**, such as a data team, an operations team or a programme office, and want
+- **Teams that run dashboards for others**, such as a data team, an operations team or a programme office. They want
   their readers to self-serve without losing control of what the numbers mean.
 - **People who read dashboards** and have a question the dashboard does not answer. They need no SQL and no
   training: they type or speak a question in their own language.

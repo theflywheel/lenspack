@@ -63,20 +63,20 @@ The password comes from the block if it names one (`password: env:NAME` or `pass
    the folder gets a `.gitignore` so it is not committed with the config. The log names the file, never the password.
    Read it, then delete the file; it is not written again. To start over, delete the hash file.
 
-Lenspack refuses a state folder that is a link or writable by everyone, and a state file that is a link, belongs to
-another user or is writable by anyone else. A folder shared with a group (a Kubernetes volume with `fsGroup`) is fine.
+Lenspack refuses a state folder that is a link or writable by everyone. It also refuses a state file that is a link,
+belongs to another user or is writable by anyone else. A folder shared with a group (a Kubernetes volume with `fsGroup`) is fine.
 With `LENSPACK_ADMIN_PASSWORD` and `sessionSecret` both set, no folder is needed. The session cookie is signed with a
 key kept in `<dir>/session.key` (or `sessionSecret:`). A new password ends every session made with the old one. Several
-replicas need the same `<dir>` (or the same password and `sessionSecret`), or a session from one is unknown to the
-others; replicas starting together on one folder agree on a single made password.
+replicas need the same `<dir>` (or the same password and `sessionSecret`). Otherwise a session from one is unknown to
+the others. Replicas starting together on one folder agree on a single made password.
 
 Sign-in is a form at `GET /auth/login`; `GET /auth/logout` signs out. Every try counts as a failure until the password
 checks out, so a burst sent at once is counted too. After five failures, each further try waits longer (1 s, doubling,
 at most 15 minutes); failures are forgotten after an hour without one. A caller is its address (an IPv6 /64), or, once
 it has signed in from that browser, a long-lived signed device cookie. Behind a reverse proxy every caller shares the
-proxy's address: an attacker there holds up the address, not the admin's own browser, and a success does not clear an
-address's failures. Callers without a device cookie also share a budget of 100 failures in 10 minutes, and only a few of
-their passwords are checked at a time; a known browser is held up by neither. So while someone is guessing, a browser
+proxy's address. An attacker there holds up the address, not the admin's own browser. A success does not clear an
+address's failures. Callers without a device cookie also share a budget of 100 failures in 10 minutes. Only a few of
+their passwords are checked at a time. A known browser is held up by neither. So while someone is guessing, a browser
 that has never signed in (a new one, or after cookies are cleared) may have to wait.
 
 A change request must come from the server's own address: `baseUrl` when set (which also marks the cookie `Secure` on
@@ -104,8 +104,8 @@ auth:
 ```
 
 The flow is the authorization code flow with PKCE (S256), a `state` and a `nonce`. The ID token's signature is checked
-against the issuer's published keys (RS, PS, ES and EdDSA algorithms; never `none` or a shared secret), and so are its
-issuer, audience (and `azp`), expiry and nonce.
+against the issuer's published keys: RS, PS, ES and EdDSA algorithms, never `none` or a shared secret. Its issuer,
+audience (and `azp`), expiry and nonce are checked too.
 
 Lenspack answers three paths itself:
 
@@ -156,9 +156,9 @@ auth:
         scope: [{ dimension: country, op: in, value: [PT] }] }
 ```
 
-Each entry takes `user`, `token`, `edit` and `maintain` (both false by default), `tenant`, `scope` (row filters every
-query carries), `packs` (the packs it may open; absent, all), `roles`, `attributes` (identity attributes for pack rules, like
-`{ region: region-a }`) and `usage`. A request sends `Authorization: Bearer <token>`.
+Each entry takes `user`, `token`, `edit` and `maintain` (both false by default), `tenant` and `scope` (row filters
+every query carries). It also takes `packs` (the packs it may open; absent, all), `roles`, `attributes` (identity
+attributes for pack rules, like `{ region: region-a }`) and `usage`. A request sends `Authorization: Bearer <token>`.
 
 ### `none`
 

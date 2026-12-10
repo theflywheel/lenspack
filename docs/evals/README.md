@@ -4,7 +4,7 @@ This page explains what Lenspack's evals measure, why the safety design doesn't 
 eval run works from question to report. It is for anyone building an eval for their own data, choosing a model, or
 deciding whether a deployment is ready.
 
-## Why evals, when the model can't write SQL
+## Why evals
 
 [Letting a model query your database](../architecture/safe-querying.md) explains the guards: every number comes from a
 reviewed definition, through a checked query, for someone allowed to see it. That rules out a whole class of wrong
@@ -90,11 +90,11 @@ Lenspack has been evaluated on three kinds of data, in this order:
 1. **Synthetic data** (a made-up health campaign): 84% to 95% across models and configurations, with no wrong
    number stated as fact. This is a ceiling. Synthetic data has unique names, clean dates and one campaign.
 2. **Real data, de-identified**: first run 93% to 97%. Every wrong figure came from the data, the pack or
-   Lenspack's compute window (two places with the same name, stray dates stretching an average, a log kept by both
-   sides of a transfer), not from the model's own reasoning. After fixing those, 97% to
+   Lenspack's compute window, not from the model's own reasoning. Examples: two places with the same name, stray
+   dates stretching an average, a log kept by both sides of a transfer. After fixing those, 97% to
    100%, with no wrong figures for any model.
-3. **Live use**: most failures were in the host, the deployment or the data, not the model: a page served under a
-   path, a time zone, a dashboard whose tiles weren't pack measures, test records mixed with real ones.
+3. **Live use**: most failures were in the host, the deployment or the data, not the model. Examples: a page served
+   under a path, a time zone, a dashboard whose tiles weren't pack measures, test records mixed with real ones.
 
 The pattern: **the model is rarely the weakest part.** Most of the work is getting the pack, the data and the
 instructions to say what the people asking mean. [Failure modes](failure-modes.md) lists each failure, its cause, the

@@ -1,7 +1,7 @@
 # Write a source
 
-This page shows how to connect Lenspack to a kind of system it does not ship with: a new SQL database (a driver), or
-something that is not SQL at all (a connector). It is for developers. What a source is, and why it matters, is in
+This page shows how to connect Lenspack to a kind of system it does not ship with. That can be a new SQL database (a
+driver), or something that is not SQL at all (a connector). It is for developers. What a source is, and why it matters, is in
 [Sources](../concepts/sources.md).
 
 ## Which one you need
@@ -67,8 +67,8 @@ Start from the closest dialect and override what differs. Then prove it:
 
 1. Add golden SQL for it in `packages/sources/sql/test/golden.test.ts` (a file per dialect, every node the planner
    emits).
-2. Add it to `ENGINES` in `packages/sources/sql/test/drivers.test.ts`: every golden query must return DuckDB's numbers
-   or the documented refusal, and a write, a second statement, a slow statement and an oversized result must each be
+2. Add it to `ENGINES` in `packages/sources/sql/test/drivers.test.ts`. Every golden query must return DuckDB's numbers
+   or the documented refusal. A write, a second statement, a slow statement and an oversized result must each be
    stopped.
 3. Add it to `ENGINES` in `examples/test/conformance.test.ts` with a dialect for `examples/_shared/seed-util.ts`: every
    example board and every dimension × measure × shape must agree with DuckDB.
@@ -77,7 +77,7 @@ Start from the closest dialect and override what differs. Then prove it:
 ## A connector
 
 A connector is everything Lenspack knows about one kind of backend. The engine resolves a query against the pack
-(keys, join paths, tenancy, time windows, capability refusals) and hands the connector a bound plan; the connector
+(keys, join paths, tenancy, time windows, capability refusals) and hands the connector a bound plan. The connector
 turns it into something native and runs it. Nothing above it knows which backend it is talking to.
 
 ```ts

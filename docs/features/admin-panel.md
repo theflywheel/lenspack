@@ -12,8 +12,8 @@ The panel is served by Lenspack itself, so it looks the same in every host.
 - **In the standalone server**, it is at `/_lenspack/admin/`, behind the server's own sign-in. Admins by the
   `auth.admins` rule can open it; without a rule, anyone with a sign-in role named `admin`. It needs a `state:` directory in `lenspack.yaml`.
 
-A deployment can also name its admins one by one, or give each a named password on a sign-in page of their own:
-see [Who can use and administer the assistant](../access/admin-access.md).
+A deployment can also name its admins one by one, or give each a named password on a sign-in page of their own.
+See [Who can use and administer the assistant](../access/admin-access.md).
 
 ## Where the admin pages are
 
@@ -63,14 +63,14 @@ the server. Only the assistant's own account may read the list.
 made on it, is still decided by the server on each request. A Superset Admin who is not an admin by the mode sees the
 entry and is refused by the page.
 
-Anyone else gets a refusal, and the refusal is written to the audit log. Who may open it is decided in one place, the
-policy layer, from the roles the host says the caller holds and the deployment's `admins` rule, never a dashboard's
+Anyone else gets a refusal, and the refusal is written to the audit log. One place decides who may open it: the
+policy layer. It uses the roles the host says the caller holds and the deployment's `admins` rule, never a dashboard's
 edit right. In Superset, the rule lists Superset role names and defaults to `["Admin"]`; Superset's signed admin flag
-does not decide it. In the standalone server, the rule lists user names and `role:<name>` entries and defaults to any
-sign-in role or group named `admin`; the built-in password user and the one local user when sign-in is off are always
+does not decide it. In the standalone server, the rule lists user names and `role:<name>` entries. It defaults to any
+sign-in role or group named `admin`. The built-in password user, and the one local user when sign-in is off, are always
 admins. Being an admin opens these pages and gives no more data. See [Rights](../access/rights.md#admin). The settings page and the saved answers'
 routes ask the same question. Usernames (on the usage board and in review reports) are shown only to those who may also
-read usage; an admin without that right sees the same figures with the user, the question text and the session hidden.
+read usage. An admin without that right sees the same figures with the user, the question text and the session hidden.
 
 It has these tabs (Pack on a Superset deployment only), in English and French, in light and dark, and it works at phone width:
 
@@ -111,8 +111,8 @@ database. The adapter turns the server's own records into tables.
 
 ### The data
 
-One row per chat turn, read into an in-process DuckDB table, and beside it each turn's roles and features, each event a
-client reported (a rating, a quick reply, an answer left early) and each transcription:
+The usage source reads one row per chat turn into an in-process DuckDB table. Beside it are each turn's roles and
+features, each event a client reported (a rating, a quick reply, an answer left early) and each transcription. They come:
 
 - from the turn telemetry (`telemetry*.jsonl` in the state directory) when the server writes it;
 - otherwise from the audit log's chat-turn lines, which carry less (no sessions, roles, countries, feedback or reply
@@ -122,17 +122,24 @@ The table is read again when the board is opened, at most every 30 seconds.
 
 ### What it measures
 
-- **Measures**: turns, questions and edits, active users, cost (model, reviewer and speech), tokens in and out, answers
-  from saved answers and the money they saved, failures, refusals, declines, reviewer checks and material findings, fix
-  rounds, clarifying questions, open questions logged, rephrased questions, median and 95th-percentile reply time, time
-  to first words, speech seconds, thumbs up and down, different questions and different questions not answered,
-  answers left early, waits for a free slot and the 95th-percentile wait, transcripts edited and the words changed,
-  transcriptions, their cost and seconds, quick replies, explanations opened, exports, shares and transcripts never
-  sent.
-- **Dimensions**: day and hour, user, role, session, board, pack, campaign and country (when the telemetry has them),
-  model, language, typed or spoken, answer or edit, kind of answer (direct, derived, chart, meta), outcome, saved-answer
-  tier, feature used, device, network, feedback reason, why a question was not answered, question (its keyed hash
-  when the words are not kept), transcript language and speech model.
+- **Measures**:
+  - volume: turns, questions and edits, active users, different questions and different questions not answered;
+  - cost: cost (model, reviewer and speech), tokens in and out, answers from saved answers and the money they saved;
+  - outcomes: failures, refusals, declines, reviewer checks and material findings, fix rounds, clarifying questions,
+    open questions logged, rephrased questions, answers left early;
+  - speed: median and 95th-percentile reply time, time to first words, waits for a free slot and the 95th-percentile
+    wait;
+  - voice: speech seconds, transcripts edited and the words changed, transcriptions, their cost and seconds,
+    transcripts never sent;
+  - feedback and use: thumbs up and down, quick replies, explanations opened, exports and shares.
+- **Dimensions**:
+  - who and where: day and hour, user, role, session, board, pack, campaign and country (when the telemetry has them),
+    device, network;
+  - the turn: model, language, typed or spoken, answer or edit, kind of answer (direct, derived, chart, meta), outcome,
+    saved-answer tier, feature used;
+  - feedback and questions: feedback reason, why a question was not answered, question (its keyed hash when the words
+    are not kept);
+  - voice: transcript language and speech model.
 
 ### The default boards
 
@@ -154,7 +161,7 @@ The Telemetry tab's What it tells you (`telemetry.json`) is described in
 ### Who sees it
 
 The usage board is for admins only. It names users as they sign in, so it is never listed beside the deployment's own
-packs, and an admin who may not read usage sees it with the user, question and session hidden.
+packs. An admin who may not read usage sees it with the user, question and session hidden.
 
 The usage chat's turns are logged and costed like any other. They are marked internal, and left out of the daily review,
 so the review never reviews itself.
@@ -163,32 +170,37 @@ so the review never reviews itself.
 
 The **Telemetry** tab has two views.
 
-**What's recorded** is the switchboard: a compact table of the facts a record can carry, one row per field, grouped
-in plain categories (who and where, what was asked, what happened, cost and speed, feedback, voice, texts). Each row
-shows:
+**What's recorded** is the switchboard: a compact table of the facts a record can carry, one row per field. Fields
+are grouped in plain categories: who and where, what was asked, what happened, cost and speed, feedback, voice, texts.
+Each row shows:
 
-- its switch. A field that can't be switched here has a disabled switch, and the row itself says why, with a button
-  to the switch that owns it (for example "Owned by the daily review switch", with Open Settings);
+- its switch. A field that can't be switched here has a disabled switch. The row says why, with a button to the
+  switch that owns it (for example "Owned by the daily review switch", with Open Settings);
 - the field's plain name, with the record fields it switches on hover or focus and in the detail;
 - a status: ✓ recording, ◐ on but nothing yet, ○ off (since when, and by whom), ⚠ needs configuration;
 - how many records from the last seven days carry it. This counts records, not the value of a metric;
 - the widgets on the What it tells you board that read it;
-- an eye for the fields that say something about people, such as user names (visible to admins with the usage
-  right) and the texts, with the privacy note on the row and on hover or focus.
+- an eye for the fields that say something about people, such as user names and the texts. User names are visible
+  to admins with the usage right. The privacy note shows on the row and on hover or focus.
 
 Each row opens a detail with the longer text: what it records, where it comes from, its default and config key, when
 it was last seen, and its privacy note. Each category's header row folds the category away and has the category's
-switch: off turns every field in it off; on turns on every field in it except the privacy-sensitive ones, which are
-only turned on one at a time with their confirm step. When some fields are on and some off, the category's switch
-shows a middle position. Above the table are a summary line (for example "23 of 34 fields recording · 3 on, nothing
-yet · 1 need configuration · 7 off"), the switch for telemetry as a whole, and how long records are kept. On a phone
+switch. Off turns every field in it off. On turns on every field in it except the privacy-sensitive ones. Those are
+only turned on one at a time, with their confirm step. When some fields are on and some off, the category's switch
+shows a middle position. Above the table are:
+
+- a summary line, for example "23 of 34 fields recording · 3 on, nothing yet · 1 need configuration · 7 off";
+- the switch for telemetry as a whole;
+- how long records are kept.
+
+On a phone
 the table keeps the switch, the name and the status, and the rest moves into the detail.
 
 **What it tells you** is a board over the same usage pack as Overview, drawn by the same renderer, with the same chat
-beside it, and the chat's turns are marked internal. It has a section per question a deployment is judged on (users,
+beside it. The chat's turns are marked internal. It has a section per question a deployment is judged on (users,
 volume and cost, quality, what people ask, speed, voice and language, trust and reuse, device and network). A widget
-that needs a field that is off says so in place of its figure, for example "Needs the Device and screen width field,
-which is switched off", with **Show the field** (to that row under What's recorded) or **Open Settings**. See
+that needs a field that is off says so in place of its figure. For example: "Needs the Device and screen width field,
+which is switched off". It offers **Show the field** (to that row under What's recorded) or **Open Settings**. See
 [Telemetry](telemetry.md#what-it-tells-you).
 
 A change applies to the next question. Turning something off keeps what was already recorded until it ages out; the

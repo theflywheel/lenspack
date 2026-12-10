@@ -1,7 +1,7 @@
 # Letting a model query your database
 
-This page tells the whole story of how Lenspack lets a language model answer questions from a database without
-being able to read what it shouldn't, write anything, or invent a number. It is the page to start from if you need
+This page explains how Lenspack lets a language model answer questions from a database. The model can't read what it
+shouldn't, can't write anything, and can't invent a number. It is the page to start from if you need
 to explain Lenspack's query side to someone, or review it. Each section is short and links to the page with the
 detail.
 
@@ -18,10 +18,10 @@ Give a model a database connection and ask it a question, and three things can g
 The usual answers are to review every query (which doesn't scale) or to only show fixed dashboards (which isn't a
 conversation). Lenspack does something else.
 
-## The idea in one sentence
+## The idea
 
-**The model only names things a person has already defined, and everything with authority comes from a reviewed
-file or from the app the person signed in to, never from the model.**
+**The model only names things a person has already defined. Everything with authority comes from a reviewed file or
+from the app the person signed in to, never from the model.**
 
 ```mermaid
 flowchart LR
@@ -46,7 +46,7 @@ flowchart LR
   cfg --> policy
   policy --> resolve["Resolve<br/>check every key,<br/>join, scope"]
   resolve -->|"bound plan"| compile["Compile<br/>SQL from the pack only,<br/>values as parameters"]
-  resolve -->|"refusal + nearest key"| q
+  resolve -->|"refusal, with a key that would work"| q
   compile --> driver["Driver<br/>read-only, one statement,<br/>time limit, row cap"]
   driver --> db[("Database")]
   db --> compute["Compute<br/>ratios, changes,<br/>averages over time"]
@@ -56,9 +56,9 @@ flowchart LR
 
 Read it left to right: the model never sees a table name it could misuse, never writes SQL, and never decides who
 the person is. What it sends is checked against the pack and the person's access before anything reaches the
-database, and a query that can't be answered correctly comes back as a refusal the model can act on.
+database. A query that can't be answered correctly comes back as a refusal the model can act on.
 
-## The guards, in the order a query meets them
+## The guards
 
 | # | Guard | What it stops | Where it lives | Read more |
 |---|---|---|---|---|
@@ -71,14 +71,19 @@ database, and a query that can't be answered correctly comes back as a refusal t
 | 7 | **The driver and the database role** | writes, several statements, runaway queries | [`sql/src/executors/`](../../packages/sources/sql/src/executors) | [The guards belong to the driver](../sources/sql.md#the-guards-belong-to-the-driver) |
 | 8 | **Compute**: arithmetic after the database | the model doing sums in its head | [`engine/src/compute.ts`](../../packages/kernel/engine/src/compute.ts) | [The compute step](../features/compute.md) |
 
-Before any of this, the turn itself is gated: a person who may read no data, or who is over a question limit or
-the day's budget, is answered before a model is called. See [The life of a turn](life-of-a-turn.md).
+Before any of this, the turn itself is gated. A person who may read no data, or who is over a question limit or the
+day's budget, gets an answer without a model being called. See [The life of a turn](life-of-a-turn.md).
 
 ### 1. The pack: people define the vocabulary
 
-A pack is one YAML file that names the **entities** (tables, with what one row is), the **measures** (what can be
-counted or added), the **dimensions** (what can be grouped or filtered by) and how the entities join. A person who
-knows the data writes it and reviews changes like a database migration.
+A pack is one YAML file. It names:
+
+- the **entities**: tables, with what one row is;
+- the **measures**: what can be counted or added;
+- the **dimensions**: what can be grouped or filtered by;
+- how the entities join.
+
+A person who knows the data writes it and reviews changes like a database migration.
 
 The model gets the pack's *catalogue*: keys, labels, hints and synonyms. It never sees the SQL behind a measure and
 cannot add one. If it asks for something that isn't declared, it gets a refusal naming the nearest key that exists.
@@ -134,8 +139,8 @@ See [The life of a query](life-of-a-query.md) and [Refusal codes](../reference/e
 
 ### 5. Query limits: cost is checked before sending
 
-Some valid questions are still too heavy: a breakdown by a column with one value per record, an hourly series over
-two years, a question with no time range on a table of every visit. Each query is checked against limits before it
+Some valid questions are still too heavy. Examples: a breakdown by a column with one value per record, an hourly
+series over two years, or no time range on a table of every visit. Each query is checked against limits before it
 is sent; one past a limit is refused with `TOO_HEAVY` and a plain suggestion ("use days instead of hours"). A
 question can also send only so many queries.
 
@@ -169,12 +174,12 @@ See [Sources](../concepts/sources.md), [SQL databases](../sources/sql.md) and
 
 People ask for "units per order", "the 7-day average" or "the average daily change per country". None of these needs
 a new measure or model arithmetic. The query carries up to four compute steps (`ratio`, `change`, `rolling`,
-`running_total`, `over_time`), and the engine runs them on numbers the database already aggregated, with one set of
-rules for zeros, gaps and time windows on every source.
+`running_total`, `over_time`). The engine runs them on numbers the database already aggregated. One set of rules for
+zeros, gaps and time windows applies on every source.
 
 See [The compute step](../features/compute.md).
 
-## A refusal is an answer
+## Refusals
 
 Refusals are designed to be read by the model. Each carries a code, a reason in plain words and the nearest key that
 would work, so the model usually recovers in the same turn:
@@ -201,11 +206,11 @@ explains the refusal.
 If no recovery is possible, the reply says what the data can't answer and offers the nearest thing it can. The
 evals score such replies as right. See [Evaluating Lenspack](../evals/README.md).
 
-## Where the model runs: one turn
+## One turn
 
-A chat message becomes one **turn**: who is asking, the gates (no data, question limits, budget), a saved answer if
-one fits, then the prompt (the catalogue, the definitions, the current board) and a loop where the model calls tools
-up to a step limit. Edits go to a staged copy of the board, a reviewer model checks them, and only then are they
+A chat message becomes one **turn**. First come who is asking and the gates (no data, question limits, budget). Then
+a saved answer, if one fits. Otherwise the prompt is built (the catalogue, the definitions, the current board), and
+the model calls tools in a loop, up to a step limit. Edits go to a staged copy of the board, a reviewer model checks them, and only then are they
 saved. Every turn leaves an audit line with its tool calls, outcome and cost.
 
 See [The life of a turn](life-of-a-turn.md) and [Turns](../concepts/turns.md).
@@ -214,9 +219,8 @@ See [The life of a turn](life-of-a-turn.md) and [Turns](../concepts/turns.md).
 
 Many deployments run Lenspack inside Apache Superset. There, Superset plays two parts:
 
-- **The source.** The pack is built from Superset's datasets (saved metrics become measures, columns become
-  dimensions), and queries go out as Superset chart-data requests, so the numbers are the ones Superset's own
-  charts show.
+- **The source.** The pack is built from Superset's datasets: saved metrics become measures and columns become
+  dimensions. Queries go out as Superset chart-data requests, so the numbers match Superset's own charts.
 - **The host.** The person's Superset sign-in says who they are, and their Superset dataset access, row-level
   security and dashboard rights narrow every answer, under the same rule: when in doubt, show less.
 

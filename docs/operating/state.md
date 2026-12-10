@@ -41,14 +41,14 @@ Telemetry adds `telemetry.jsonl` (by month), `telemetry-state.json` and `telemet
 
 ## How the files are written
 
-Everything except the usage tables sits behind a small document store: each file is one named document, read fresh on
-every use and written only if it has not changed since it was read. Files are written whole (a temporary file renamed
+Everything except the usage tables sits behind a small document store. Each file is one named document. It is read
+fresh on every use, and written only if it has not changed since it was read. Files are written whole (a temporary file renamed
 into place), so a crash never leaves half a file. An unreadable board-state file is set aside as
 `*.unreadable-<time>` instead of stopping the server. The password sign-in refuses a folder that is a link or writable
 by everyone, and a file that is a link, belongs to another user or is writable by others.
 
-When the folder cannot be written (a full disk, a read-only mount), Lenspack keeps answering: settings writes fail
-with `503` and change nothing, and Superset board links are kept in memory until a save works again.
+When the folder cannot be written (a full disk, a read-only mount), Lenspack keeps answering. Settings writes fail
+with `503` and change nothing. Superset board links are kept in memory until a save works again.
 
 ## What survives a restart
 

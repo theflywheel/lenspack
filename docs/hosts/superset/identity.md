@@ -1,7 +1,7 @@
 # Who is asking
 
-This page explains how the Lenspack server knows who is asking inside Superset, who may use the assistant, edit and administer, the
-account Lenspack uses to talk to Superset, and the audit log. It is for Superset admins and security reviewers.
+This page explains how the Lenspack server knows who is asking inside Superset, and who may use the assistant, edit
+and administer. It also covers the account Lenspack uses to talk to Superset, and the audit log. It is for Superset admins and security reviewers.
 What each person may *see* is in [Access inside Superset](../../access/superset.md).
 
 ## The signed identity
@@ -22,9 +22,9 @@ adds a header, `x-lenspack-identity`: base64url JSON `{u, i, a, r, w, d, b, p, e
 | `t` | when it was signed |
 
 The key is derived from Superset's `SECRET_KEY` on the Superset side; the Lenspack server fetches it on start
-(`GET /api/v1/lenspack/identity-key`, allowed to admins and its own account). If Superset can't give it yet (not up,
-or the plugin not loaded), the server keeps asking with backoff (up to once a minute) and signs people in as soon as
-it has the key; until then every request is refused and `/readyz` answers 503. A request without a valid signature
+(`GET /api/v1/lenspack/identity-key`, allowed to admins and its own account). Superset may not give it yet, because
+it is not up or the plugin is not loaded. Then the server keeps asking with backoff (up to once a minute), and signs
+people in as soon as it has the key. Until then every request is refused and `/readyz` answers 503. A request without a valid signature
 less than five minutes old is not signed in (401). Only `overlay.js`, `chat.js`, `mine.js`, `chat.css`, `/healthz`
 and `/readyz` are public.
 
@@ -56,7 +56,7 @@ auth:
 Then only people with one of those Superset roles, and every Lenspack admin, see the **Ask** button and may use the
 chat. Everyone else sees no button, and the chat, board, data and personal-dashboard routes answer 403 "The assistant
 isn't turned on for your account". To turn it on for someone, a Superset admin gives them the role in
-Settings → List Users (make the role once in Settings → List Roles; it needs no permissions). It applies from their
+Settings → List Users. Make the role once in Settings → List Roles; it needs no permissions. It applies from their
 next page load. Nothing in Lenspack needs changing.
 
 Hiding the button costs nothing extra. Every Superset page already loads `/lenspack/overlay.js` through Superset's
@@ -70,16 +70,16 @@ Edits follow `editPolicy` in the config (or `LENSPACK_EDIT_POLICY`):
 
 - **`superset`**, the default: whoever Superset lets edit that dashboard, its owners with `can_write` on Dashboard,
   and admins. That right counts on that dashboard's board only. Everyone else who can view it may still ask
-  questions; the chat's edit tools then answer "you can view this dashboard but not edit it in Superset", which the
-  model passes on.
+  questions. The chat's edit tools then answer "you can view this dashboard but not edit it in Superset", and the
+  model passes that on.
 - **`signed-in`**: anyone signed in may edit (the behaviour of early releases).
 
 The `boardEdits` switch comes first: off, nobody edits through the chat, admins included.
 
 Someone who can only view a dashboard can make their own copy and change that. `editScope: own` (or
 `LENSPACK_EDIT_SCOPE=own`) narrows chat edits further, to each person's own dashboards, so shared ones stay as they
-are; admins (by the `admins` rule) are exempt unless `adminsExempt: false`, still only on dashboards Superset lets
-them edit. See [Personal dashboards and saved
+are. Admins (by the `admins` rule) are exempt unless `adminsExempt: false`. Even then they edit only dashboards
+Superset lets them edit. See [Personal dashboards and saved
 layouts](../../features/personal-dashboards.md#where-the-chat-may-edit-editscope).
 
 ## Who may administer

@@ -11,7 +11,7 @@ packages. It is for operators and developers.
 3. Run `lenspack check --config lenspack.yaml` with the new image against your config: a pack or config the new
    release reads differently fails here, with every problem listed, before anyone notices. There is no such check
    for `superset.yaml`: start the new server and read its first log lines. A file it cannot read (bad YAML, or an
-   `env:` variable that is not set) stops it with the reason, and anything it left out of a dataset is a warning
+   `env:` variable that is not set) stops it with the reason. Anything it left out of a dataset is a warning
    line. A misspelt key is not reported, so check renamed keys against the
    [configuration reference](../reference/config.md#supersetyaml).
 4. Restart. The state directory carries over. What a restart loses is in
@@ -30,21 +30,26 @@ number. Lenspack reads it when the board loads and never saves it again. Nothing
 | `sum`, `avg`, `max`, `min`, on a series | a `value` over the same window and filters, with `compute: { grain: <the series' grain>, steps: [<its steps>, { op: "over_time", fn }] }` (`avg` becomes `mean`) |
 | anything else | dropped, and the KPI shows the series' latest bucket |
 
-"Anything else" is `count` (how many buckets came back, which no step gives), a series split by a dimension (the old
-fold added every split's buckets together), a series that already has four steps, and any value on a `value` query,
-where the field never did anything. A summary read this way obeys the [compute step's
-rules](../features/compute.md#how-zeros-and-gaps-are-treated): a percentage or an average is not added up, so such a
+"Anything else" is:
+
+- `count` (how many buckets came back, which no step gives);
+- a series split by a dimension (the old fold added every split's buckets together);
+- a series that already has four steps;
+- any value on a `value` query, where the field never did anything.
+
+A summary read this way obeys the [compute step's
+rules](../features/compute.md#how-zeros-and-gaps-are-treated). A percentage or an average is not added up. So such a
 `sum` is refused on the widget, with a way forward, instead of showing a wrong number.
 
 ## Telemetry switches by field
 
 Telemetry used to be switched by metric (`telemetry.items.<metric>`) and by section of metrics
 (`telemetry.groups.<section>`). It is now switched by field: the facts a record carries, such as the user name, the
-cost or the answer time (`telemetry.fields.<field>`). Metrics are no longer switched or listed one by one: they are
+cost or the answer time (`telemetry.fields.<field>`). Metrics are no longer switched or listed one by one. They are
 figures on a board over the usage pack, worked out from the records, in the Telemetry tab's What it tells you.
 
 **Nothing needs doing by hand.** Older names in the config and in the settings an admin saved are still read, with
-the rule they always followed: a field is recorded when some metric that is on, in a section that is on, used it. So
+the rule they always followed. A field is recorded when some metric that is on, in a section that is on, used it. So
 the same fields are recorded after the upgrade as before. For example, a deployment that switched the speed section
 off now has the answer time, wait for a free slot and answers left early fields off. The five privacy-sensitive items
 kept their names: `items.question-text` is `fields.question-text`, and the same for `transcript-text`, `voice-audio`,

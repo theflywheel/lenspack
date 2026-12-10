@@ -1,14 +1,14 @@
 # Lenspack documentation
 
 Lenspack is an open-source assistant for dashboards. People ask questions and change dashboards in plain words,
-inside Apache Superset or Lenspack's own app, and every number comes from definitions your team reviewed, never from
+inside Apache Superset or Lenspack's own app. Every number comes from definitions your team reviewed, never from
 SQL a model wrote.
 
 *A dashboard is data, not code.*
 
 You describe your data once, in a **pack** your team reviews like code. The assistant can only name what the pack
-declares. Ask for something it does not declare, or something that would count rows twice, and you get a refusal
-with the reason and the nearest thing that would work, never a wrong number. See it on the
+declares. Ask for something it does not declare, or something that would count rows twice, and you get a refusal.
+It gives the reason and the nearest thing that would work, never a wrong number. See it on the
 [live demo](https://lenspack.proto.theflywheel.in).
 
 ## Start here

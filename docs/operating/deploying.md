@@ -43,8 +43,8 @@ complete Compose example, and the same on Kubernetes, are in [Install in
 Superset](../hosts/superset/install.md#3-run-the-server).
 
 Mount the config read-only and keep `/data` on a volume. Inside Superset, `/data` is the state directory by default.
-For `lenspack serve`, `/data` holds the password sign-in's files; set `state: /data` (and `cache:`, `usage:`,
-`audit:` paths under it) in `lenspack.yaml` to keep settings, saved answers, definitions and the audit log there too.
+For `lenspack serve`, `/data` holds the password sign-in's files. To keep settings, saved answers, definitions and
+the audit log there too, set `state: /data` (and `cache:`, `usage:`, `audit:` paths under it) in `lenspack.yaml`.
 See [What Lenspack keeps on disk](state.md).
 
 ## Health and shutdown
@@ -54,11 +54,11 @@ runs: use it for liveness. `GET /readyz` answers `200 { "ready": true }` once th
 `503 { "ready": false, "reason": … }` until then: use it for readiness. Don't point the liveness probe at `/readyz`,
 or a Superset that is down restarts the server in a loop.
 
-**Starting before Superset is ready.** Inside Superset, the server listens as soon as its config is read, and is not
+**Starting before Superset is ready.** Inside Superset, the server listens as soon as its config is read. It is not
 ready until it has signed in to Superset, read the datasets and dashboards, built the pack and been given the
-identity key. If Superset can't be reached, answers with an error (5xx), refuses Lenspack's sign-in (401 or 403) or
-closes the connection, the server does not stop: it tries again after 2, 5, 10 and 30 seconds, then every minute,
-for as long as it takes, and logs one line per try with the cause and the next wait, such as:
+identity key. The server does not stop if Superset can't be reached, answers with an error (5xx), refuses Lenspack's
+sign-in (401 or 403) or closes the connection. It tries again after 2, 5, 10 and 30 seconds, then every minute, for
+as long as it takes. It logs one line per try with the cause and the next wait, such as:
 
 ```
 reading the datasets from Superset failed: Superset answered 503 (not up yet, or restarting); trying again in 10 s (try 3; the server stays up, not ready)
@@ -69,10 +69,15 @@ answers 503 "starting", which the chat shows as "restarting, reconnecting". It b
 Superset answers: no restart is needed. `LENSPACK_STARTUP_RETRY_SECONDS` changes the waits (`2,5,10,30,60`, the
 last one repeating).
 
-A mistake that waiting can't fix still stops the server at once, with a message saying what to change: a config
-file that isn't valid YAML, a setting with a wrong value (`LENSPACK_ADMIN_API_KEYS` with a key that is too short, for
-example), a dataset or dashboard that Superset says doesn't exist once Lenspack is signed in, a dataset name that
-matches more than one dataset, or no password to make Lenspack's Superset account with. These are checked before
+A mistake that waiting can't fix still stops the server at once, with a message saying what to change:
+
+- a config file that isn't valid YAML;
+- a setting with a wrong value (`LENSPACK_ADMIN_API_KEYS` with a key that is too short, for example);
+- a dataset or dashboard that Superset says doesn't exist once Lenspack is signed in;
+- a dataset name that matches more than one dataset;
+- no password to make Lenspack's Superset account with.
+
+These are checked before
 Superset is asked anything, where they can be.
 
 ```yaml
@@ -102,8 +107,9 @@ What each store keeps and what is planned so that every part can be shared is in
 
 ## On Kubernetes
 
-The same image works. Mount the config from a ConfigMap (read-only is fine: definitions and proposals are written to
-the state directory or the `proposals:` folder, never to the pack file) and the state directory from a volume. A
+The same image works. Mount the config from a ConfigMap and the state directory from a volume. The config can be
+read-only: definitions and proposals are written to the state directory or the `proposals:` folder, never to the pack
+file. A
 volume shared with a group (`fsGroup`) is accepted for the password sign-in's files.
 
 ## Before others use it

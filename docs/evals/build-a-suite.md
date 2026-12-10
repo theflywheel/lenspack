@@ -1,7 +1,7 @@
 # Build an eval suite
 
-This page walks through building an accuracy suite for your own data: where the questions come from, how to write
-the true answers, how to run the model on them cheaply, and how to turn each failure into domain knowledge the
+This page walks through building an accuracy suite for your own data. It covers where the questions come from, how to
+write the true answers, how to run the model on them cheaply, and how to turn each failure into domain knowledge the
 assistant keeps. It is for whoever owns a deployment's pack and wants to know whether its answers can be trusted.
 
 The examples use the commerce example pack. The runner's flags are in [Evals reference](../reference/evals.md), and
@@ -29,9 +29,9 @@ flowchart TD
 
 ### 1. Freeze the data
 
-A suite's answers hold only for the data they were computed on. Pick a copy that won't change under you (a finished
-campaign, a snapshot), set the suite's `now:` date so "last week" means the same thing on every run, and keep the
-data fingerprint the truth step prints.
+A suite's answers hold only for the data they were computed on. Pick a copy that won't change under you, such as a finished
+campaign or a snapshot. Set the suite's `now:` date so "last week" means the same thing on every run. Keep the data
+fingerprint the truth step prints.
 
 **Use real data as soon as you can.** Synthetic data is a ceiling: it has unique names, clean dates and one of
 everything. The failures that matter (two places with the same name, stray records, a log written by both sides)

@@ -51,8 +51,8 @@ for is in [Configuration](../operating/configuration.md).
 
 ## The board app
 
-The board app (`examples/demo` in this repository) is a React app over the board API: a chat that builds the board,
-drag-and-drop editing, filters, version history and "How this was worked out".
+The board app (`examples/demo` in this repository) is a React app over the board API. It has a chat that builds the
+board, drag-and-drop editing, filters, version history and "How this was worked out".
 
 `pnpm demo` serves every example pack with a seeded database in the current folder (`<name>.duckdb`) through this
 server, with the board app. In the app, `/?example=<pack>&board=<board>` opens one. See
@@ -73,8 +73,8 @@ a page with no build of its own. The admin panel draws its usage board this way.
 
 ## As a library
 
-`@lenspack/serve` exports `createApp`, which the CLI and the Superset host both use, so you can run the same server
-in a Node.js process of your own with hosts, stores, models and an `access(request)` hook you build in code. The
+`@lenspack/serve` exports `createApp`, which the CLI and the Superset host both use. So you can run the same server
+in a Node.js process of your own, with hosts, stores, models and an `access(request)` hook you build in code. The
 demo's `examples/demo/server.ts` is a short example.
 
 ---

@@ -1,7 +1,7 @@
 # Failure modes
 
-This page lists every kind of failure found so far in Lenspack's evals and live deployments: what you see, why it
-happens, what fixes or contains it, and the eval question that catches it. It is for people building an eval suite,
+This page lists every kind of failure found so far in Lenspack's evals and live deployments. For each: what you see,
+why it happens, what fixes or contains it, and the eval question that catches it. It is for people building an eval suite,
 reviewing a deployment before launch, or deciding where to spend effort.
 
 The failures come from three rounds: a synthetic health campaign, the same questions on real de-identified campaign
@@ -21,10 +21,13 @@ flowchart LR
   class s weak
 ```
 
-Each layer has its own section below. The lesson from all three rounds: **the model was the cause least often.** On
-real data every wrong figure stated as fact came from the data, the pack or Lenspack's compute window, not the model's
-own reasoning, and in live use most failures were in the
-host, the deployment or the data. Fix those first; then compare models.
+Each layer has its own section below. The lesson from all three rounds: **the model was the cause least often.**
+
+- On real data, every wrong figure stated as fact came from the data, the pack or Lenspack's compute window, not the
+  model's own reasoning.
+- In live use, most failures were in the host, the deployment or the data.
+
+Fix those first, then compare models.
 
 ## Data
 

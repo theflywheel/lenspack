@@ -10,7 +10,7 @@ flowchart TD
   q["query: keys only"] --> shape{"well formed?<br/>zod: closed shape, no free text"}
   shape -- no --> inv["INVALID"]
   shape -- yes --> resolve{"resolve<br/>keys → pack, joins, fan-out, tenant,<br/>time window, scope, hidden keys, capabilities"}
-  resolve -- no --> refuse["ResolveError<br/>code, reason, nearest key"]
+  resolve -- no --> refuse["ResolveError<br/>code, reason,<br/>a key that would work"]
   resolve -- "bound plan" --> limits{"query limits<br/>groups, points, range, rows"}
   limits -- no --> heavy["TOO_HEAVY<br/>with what to ask instead"]
   limits -- yes --> plan["plan<br/>one subquery per entity (SQL sources)"]
@@ -72,7 +72,7 @@ is an error, never a shorter answer. See [SQL databases](../sources/sql.md#the-g
 ## Compute and answer
 
 If the query has compute steps, the engine asks the source for the base numbers (the measure per group and time
-bucket) and runs the steps itself, with the same rules on every source. The answer carries the rows, any notes
+bucket). It then runs the steps itself, with the same rules on every source. The answer carries the rows, any notes
 ("showing the top 12 series"), the window the steps covered, and a plain-words description. See
 [The compute step](../features/compute.md).
 

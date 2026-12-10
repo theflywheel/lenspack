@@ -16,8 +16,8 @@ browser ──► Superset ──/lenspack/…──► Lenspack server ──/a
              who is asking)              boards = dashboards)
 ```
 
-- **One Python file in Superset** (the plugin) adds the button, a settings page, a few small API routes, and a
-  route at `/lenspack/...` that forwards to the Lenspack server with a signed header naming the user. Browsers never
+- **One Python file in Superset** (the plugin) adds the button, a settings page and a few small API routes. It also
+  adds a route at `/lenspack/...` that forwards to the Lenspack server with a signed header naming the user. Browsers never
   reach the Lenspack server directly.
 - **The Lenspack server** (`lenspack superset`, port 8795) builds a pack from the datasets you list, reads numbers
   through Superset's chart-data API, keeps boards in step with dashboards, and runs the chat.

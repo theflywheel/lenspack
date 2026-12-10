@@ -27,7 +27,7 @@ type BoardConfig = {
 };
 ```
 
-`layout` holds grid positions by widget id. `fw` is the width a widget had before a packed board widened it: the
+`layout` holds grid positions by widget id. `fw` is the width a widget had before a packed board widened it. The
 extra counts as free room, so a widget asked for that row can still sit beside it.
 
 ## Widgets

@@ -44,7 +44,7 @@ Some details:
 - **Writing dashboards is Superset's right.** Making, copying, deleting and applying a layout all need what Superset
   needs for the same thing: `can_write` on Dashboard (or the Admin role). A viewer role without it, for example a
   copy of Gamma with that permission taken away, can still ask questions and save layouts, which writes nothing to
-  Superset. The panel then offers no "New dashboard" or copy, and says why; the routes and the chat refuse with "Your
+  Superset. The panel then offers no "New dashboard" or copy, and says why. The routes and the chat refuse with "Your
   role lets you view dashboards but not make or change them". Being a Lenspack admin does not change this. Superset
   signs it on each request (`w`); a plugin too old to sign it leaves this to Superset admins only, so update
   `lenspack_superset.py` together with Lenspack.
@@ -53,28 +53,28 @@ Some details:
   Superset user as owner, not Lenspack's account. That person can then also edit them in Superset itself.
 - **Deleting** checks the owners Superset has for the dashboard at that moment. Charts that were made for the
   dashboard (copied, or added by Lenspack) are deleted with it, unless another dashboard also uses them.
-- **Applying** a layout checks each widget again, for the person and the dashboard it lands on: a widget that
-  uses something they can't see (a dataset or field hidden from them under `hostPolicy: superset`) is left out,
-  and the reply names it. Filters the target can't have are left out the same way. The dashboard keeps its own
-  title. The layout is fitted to the dashboard as it is at that moment, after any change made in Superset itself
-  is read, so a chart someone removed there is not brought back.
-- **Charts made in Superset stay with their dashboard.** A chart made in Superset that Lenspack can't redraw (it
-  shows on the board as a chart "kept as it is in Superset") belongs to the dashboard it was made on. A layout
-  saved there keeps it when applied back to that dashboard, but carries only the other charts to another one: a
-  saved layout is not a template for those charts. The panel says so when saving ("Charts made in Superset (2
-  here) stay with this dashboard"), and the reply after applying says how many charts the layout carried ("this
-  layout carried 3 of 5 charts"). When most of a layout's charts would stay behind, the panel suggests opening the
+- **Applying** a layout checks each widget again, for the person and the dashboard it lands on. A widget that
+  uses something they can't see is left out, and the reply names it. That covers a dataset or field hidden from them
+  under `hostPolicy: superset`. Filters the target can't have are left out the same way. The dashboard keeps its own
+  title. The layout is fitted to the dashboard as it is at that moment. Lenspack first reads any change made in
+  Superset itself, so a chart someone removed there is not brought back.
+- **Charts made in Superset stay with their dashboard.** Some charts made in Superset can't be redrawn by
+  Lenspack. They show on the board as a chart "kept as it is in Superset". Such a chart belongs to the dashboard it
+  was made on. A layout saved there keeps it when applied back to that dashboard. Applied to another dashboard, it
+  carries only the other charts: a saved layout is not a template for those charts. The panel says so when saving
+  ("Charts made in Superset (2 here) stay with this dashboard"). The reply after applying says how many charts the
+  layout carried ("this layout carried 3 of 5 charts"). When most of a layout's charts would stay behind, the panel suggests opening the
   dashboard it came from and making your own copy of it instead, which keeps them all.
 - **A new blank dashboard** starts with an empty layout Superset can draw, so the first change to it has nothing to
   repair.
 - **A copy keeps every chart**, including one the original's layout had lost, which is placed where Superset draws
   such charts. A dashboard Superset could not draw is not copied, unless the original already had the same problem.
 - **Your own dashboards are yours.** Superset lets anyone open a draft dashboard that has no dashboard roles if
-  they know its address. Lenspack doesn't: a dashboard made or copied through Lenspack is hidden from everyone but
-  its owner and admins, in the chat, the board API, the dashboard lists and the copy menu. Sharing one isn't built
-  yet.
-- **A copy starts private.** A new dashboard or a copy is a draft (not published) with no dashboard roles. A copy
-  of a dashboard that some people open through its dashboard roles (Superset's `DASHBOARD_RBAC`) does not carry
+  they know its address. Lenspack doesn't. A dashboard made or copied through Lenspack is hidden from everyone but
+  its owner and admins. It is hidden in the chat, the board API, the dashboard lists and the copy menu. Sharing one
+  isn't built yet.
+- **A copy starts private.** A new dashboard or a copy is a draft (not published) with no dashboard roles. Some
+  people may open the original through its dashboard roles (Superset's `DASHBOARD_RBAC`). The copy does not carry
   those roles, so it does not give them, or its owner, the access the original's roles gave. The owner reads on it
   only what their own Superset access allows.
 - **The Superset plugin** must be recent enough to sign the person's Superset id. With an older plugin, making or
@@ -83,12 +83,12 @@ Some details:
 ## In the panel
 
 The Ask Lenspack panel has two buttons beside New chat. Both open a small menu that works with a keyboard
-(Escape closes it) and a screen reader, in English, French, Portuguese and Hindi, in light and dark, and at phone
-width.
+(Escape closes it) and a screen reader. It is available in English, French, Portuguese and Hindi, in light and dark,
+and at phone width.
 
 - **My dashboards** (the grid icon): *New dashboard* asks for a name and makes it. *Make my own copy of this
-  dashboard* copies the one that is open. Below them is the list of the person's dashboards (with how many of
-  the limit are used): open one, or delete it after a confirmation that says its charts go with it.
+  dashboard* copies the one that is open. Below them is the list of the person's dashboards, with how many of
+  the limit are used. Open one, or delete it after a confirmation that says its charts go with it.
 - **Saved layouts** (the bookmark icon): *Save this layout* asks for a name. Each saved layout can be applied,
   renamed or deleted (after a confirmation). On a dashboard the person can only view, Apply is greyed out with
   "You can't edit this dashboard. Make your own copy first", and a *Make my own copy* button. After an apply the
@@ -113,7 +113,7 @@ back to an earlier one. In Superset this history is kept in memory and starts ag
 
 Saved layouts are a different thing: named copies of a whole board that a person keeps until they delete them.
 Applying one is a single change, so Undo, or "restore the previous version", takes the dashboard back to how it
-was. A chart someone removed in Superset itself is remembered too: going back to a version from before puts the
+was. A chart someone removed in Superset itself is remembered too. Going back to a version from before puts the
 same chart back, or leaves it out if it has since been deleted in Superset.
 
 ## Where the chat may edit: `editScope`
@@ -124,8 +124,8 @@ Lenspack. On any other dashboard, even one Superset lets them edit (an owner of 
 chat refuses the change and offers "make my own copy". In the panel, the copy item and the saved-layout note then
 read "Make my own copy to edit". Admins are still allowed unless `adminsExempt` is false.
 
-Use `own` when many people use the same shared dashboards: the official dashboards stay as they are, everyone still asks
-questions about them, and anyone who wants something different makes a copy of their own. Changes to the official ones
+Use `own` when many people use the same shared dashboards. The official dashboards stay as they are, and everyone
+still asks questions about them. Anyone who wants something different makes a copy of their own. Changes to the official ones
 are then made in Superset, or through the chat by an admin.
 
 ```yaml
@@ -160,9 +160,13 @@ A dashboard someone made directly in Superset, not through Lenspack, counts as s
 Switched off, the two buttons are hidden, the chat tools refuse, and the routes answer 409. Dashboards already
 made stay in Superset.
 
-Where the assistant is limited to some dashboards (`dashboardScope: listed`), a copy of a listed dashboard and a blank
-dashboard made through the assistant stay usable; a dashboard outside the list can't be copied, and a copy of one
-made earlier is left out of "My dashboards". See
+The assistant can be limited to some dashboards (`dashboardScope: listed`). Then:
+
+- a copy of a listed dashboard, and a blank dashboard made through the assistant, stay usable;
+- a dashboard outside the list can't be copied;
+- a copy of one made earlier is left out of "My dashboards".
+
+See
 [Which dashboards the assistant is on](../hosts/superset/datasets-and-dashboards.md#which-dashboards-the-assistant-is-on).
 
 ## Routes
@@ -201,8 +205,9 @@ server copy is covered in [Stores](../architecture/stores.md).
 
 ## Audit and telemetry
 
-Each create, copy, delete, save, apply, rename and delete of a layout, and each change to the limits or the edit
-scope, is written to the audit log with the Superset user and the outcome (`ok`, `refused` or `denied`).
+The audit log records each create, copy and delete of a dashboard, and each save, apply, rename and delete of a
+layout. It also records each change to the limits or the edit scope. Each line has the Superset user and the outcome
+(`ok`, `refused` or `denied`).
 
 ### Usage telemetry
 

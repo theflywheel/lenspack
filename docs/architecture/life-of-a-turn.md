@@ -1,6 +1,6 @@
 # The life of a turn
 
-This page follows one chat message from the moment it reaches the server to the last line of the reply, and says
+This page follows one chat message from the moment it reaches the server to the last line of the reply. It says
 where each step lives in the code today and where it is planned to move. It is for developers.
 
 ## The steps
@@ -39,7 +39,7 @@ sequenceDiagram
   G->>B: prompt: catalogue, definitions, board, earlier turns
   loop up to the step limit
     B->>T: query or edit (keys only)
-    T-->>B: rows and notes, or a refusal with the nearest key
+    T-->>B: rows and notes, or a refusal with a key that would work
   end
   T->>S: edits held on a staged copy
   B->>R: request, board before and after, refusals
@@ -62,15 +62,18 @@ inside the loop takes the path in [The life of a query](life-of-a-query.md).
    else runs, and no model is asked.
 3. **Budget.** If today's metered spend has reached the server's or the person's cap, the chat answers 429 and
    says when the budget resets. See [Costs](../operating/costs.md#a-budget).
-4. **Saved answer.** The reuse layer tries the cheapest way to answer first: the same reply sent again within a few
-   minutes, the saved queries run again on fresh data, a place or a time swapped into them, or a small-model match
-   to a saved question in other words. A match ends the turn here. See [Saved answers](../features/saved-answers.md).
+4. **Saved answer.** The reuse layer tries the cheapest way to answer first. It can send the same reply again within
+   a few minutes, or run the saved queries again on fresh data. It can swap a place or a time into them, or use a
+   small-model match to a saved question in other words. A match ends the turn here. See [Saved answers](../features/saved-answers.md).
 5. **The queue.** At most a set number of model turns run at once; the rest wait their turn and are told their
    place. A change to a board waits for any change already running on it. See [Busy hours](../features/busy-hours.md).
-6. **The prompt.** The system prompt is built in parts, the stable part first (the pack's catalogue, examples and
-   rules, the admins' definitions) and the part that changes most last (the current board, what the person changed
-   by hand since the last turn, and what each earlier reply in the conversation queried and changed, from the turn
-   records in the agent package's `earlier.ts` and `turns.ts`). A model provider that caches prompts reads the stable part from its cache.
+6. **The prompt.** The system prompt is built in parts. The stable part comes first: the pack's catalogue, examples
+   and rules, and the admins' definitions. A model provider that caches prompts reads this part from its cache. The
+   part that changes most comes last:
+   - the current board;
+   - what the person changed by hand since the last turn;
+   - what each earlier reply in the conversation queried and changed, from the turn records in the agent package's
+     `earlier.ts` and `turns.ts`.
 7. **Round 1.** The builder model calls tools, up to a step limit, and stops early after repeated refusals. With a
    reviewer on, every edit goes to a **staged** copy of the board: nothing is saved yet.
 8. **Review.** The reviewer sees the request, the board before and after, and the refusals, and marks each finding
@@ -79,8 +82,8 @@ inside the loop takes the path in [The life of a query](life-of-a-query.md).
 9. **Fix round.** A material finding gets one fix round on the escalation model and a second check.
 10. **Save or discard.** The staged edits become versions, or, if the change is still wrong, nothing from the turn
     is saved.
-11. **Close.** The answer card goes to the person who asked; the turn's cost is sent as a line under the reply; one
-    `chat-turn` audit line records the instruction, the answer, the tool calls, the outcome and the cost; the
+11. **Close.** The answer card goes to the person who asked. The turn's cost is sent as a line under the reply. One
+    `chat-turn` audit line records the instruction, the answer, the tool calls, the outcome and the cost. The
     saved-answer store keeps the plan if the turn went well.
 
 Throughout, the reply streams as it is written. Words after an edit wait for the reviewer, so a reply never says "I
@@ -111,8 +114,8 @@ The turn moves into the agent package as one function, `runTurn()`, that takes a
 (text, tool calls, the answer card, review, usage). Every host turns those events into its own stream, and the
 evals call it directly. It will have two modes:
 
-- **Ask**, for questions and for anyone who may only view: read-only tools, a cheap default model, a check in code
-  that every number in the reply appears in a tool result, and the answer card.
+- **Ask**, for questions and for anyone who may only view. It has read-only tools, a cheap default model and the
+  answer card. A check in code makes sure every number in the reply appears in a tool result.
 - **Edit**, for changes: the staging, reviewer and fix round above, with review started by an attempted edit rather
   than by the reply's words.
 

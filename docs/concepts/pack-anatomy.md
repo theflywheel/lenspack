@@ -7,6 +7,21 @@ it lives. It is for anyone writing or reviewing a pack, or explaining what one i
 The example is the shop that ships with the repository:
 [`examples/commerce/pack.yaml`](../../examples/commerce/pack.yaml). Seed it with `pnpm seed commerce`.
 
+## The terms
+
+| Word | What it is | In the shop | The question it answers |
+|---|---|---|---|
+| **Pack** | one reviewed file that describes a dataset, so a model can ask for numbers by name | `commerce` | what may be asked at all? |
+| **Entity** | one table, with its **grain**: what one row is | `orders`: one row per order | what is being counted? |
+| **Measure** | a number worked out over an entity's rows: a count, a sum, an average | `revenue`: sum of order totals | how much, how many? |
+| **Dimension** | a column to group or filter by | `country`, `channel`, `category` | broken down by what? |
+| **Join** | how two entities link, and in which direction | each order has one customer; each order has many lines | which groupings are safe? |
+
+Put together: a question names a **measure** and maybe a **dimension**. The measure's **entity** is where counting
+happens. A **join** lets a dimension on another entity be used, but only toward the "one" side: grouping orders by
+country (one customer per order) is safe, while grouping orders by product category (many lines per order) would count
+orders twice, so it is refused.
+
 ## The data it describes
 
 Four tables: customers place orders, an order has lines, a line is for one product.

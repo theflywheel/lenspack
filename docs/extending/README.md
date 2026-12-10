@@ -16,8 +16,8 @@ Each extension point is a small interface with a registry or a constructor argum
 an implementation right. None of them needs a change to the kernel. If you find yourself editing the kernel to add
 one, that is a bug report we want.
 
-**Planned:** adapters that map a deployment's own data model onto packs (so a pack can be generated from a
-description of the data rather than written by hand), and a registry of sources for `lenspack.yaml`.
+**Planned:** adapters that map a deployment's own data model onto packs, and a registry of sources for
+`lenspack.yaml`. With an adapter, a pack can be generated from a description of the data rather than written by hand.
 
 ---
 

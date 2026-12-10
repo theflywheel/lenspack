@@ -44,9 +44,9 @@ list.
 | maps (`points`) | yes | refused |
 
 **No joins.** A search index cannot join. A dimension that lives on another entity is refused with the dimensions
-the measure's entity can group by, unless the pack declares the same dimension on both entities with `also:` (see
+the measure's entity can group by. To allow it, declare the same dimension on both entities with `also:` (see
 [Dimensions](../concepts/dimensions.md#the-same-dimension-on-several-entities)). A ratio across entities (delivered
-against target) is two aggregates joined on the group, never a row-level join, so it works here too; a target with
+against target) is two aggregates joined on the group, never a row-level join, so it works here too. A target with
 no time divides every period.
 
 **Approximate answers are marked.** A number from an approximate aggregation is flagged ≈ in the answer, so a person

@@ -43,7 +43,7 @@ every question. A change that would go over the budget is refused. A change that
 Each version has a short key. An answer cache can use it to know that a saved answer was made under older definitions.
 
 The definitions document, its checks and how it is merged into the pack are part of Lenspack's core, not of any one
-host, so every host and every turn applies them the same way. It is meant as the first part of the documents a
+host. So every host and every turn applies them the same way. It is meant as the first part of the documents a
 deployment lays over its packs.
 
 ## Open questions
@@ -116,8 +116,8 @@ Settings, all in the Review tab:
 The schedule runs inside the server and survives a restart. If the server was down when a run was due, it runs once when
 the server comes back, not once for every run it missed. Turning the review on does not start a run straight away.
 
-**Run now** first shows how many turns would be read, how many would be shortened or left out, and what the run would
-cost: about how much, and at most how much. Nothing runs until the admin confirms.
+**Run now** first shows how many turns would be read, and how many would be shortened or left out. It also shows what
+the run would cost: about how much, and at most how much. Nothing runs until the admin confirms.
 
 ## Compare readings
 

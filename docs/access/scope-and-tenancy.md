@@ -1,7 +1,7 @@
 # Row scope and tenancy
 
-This page explains the two ways Lenspack narrows the rows a person can read: a tenant, which a pack declares, and a
-row scope, which the host and the deployment set. It is for operators and anyone reviewing how one customer's or one
+This page explains the two ways Lenspack narrows the rows a person can read. A pack declares a tenant. The host and
+the deployment set a row scope. It is for operators and anyone reviewing how one customer's or one
 region's data is kept from another.
 
 ## Tenancy: declared by the pack
@@ -58,16 +58,21 @@ scope:
 
 - `dimension` is a pack key (a column's key: `campaign` for a column `Campaign`), and `op` and `value` are a query
   filter's ([Filters](../concepts/filters.md)). A clause with `entity: orders` narrows only that dataset.
-- It applies on every path that asks Superset for a number: the chat's tools, the explain card and `/explain`, saved
-  answers (it is part of the access they are kept under, so one saved under it is never served without it), the
-  suggested questions they feed, computed charts, board data and filter menus. It is added to the person's own
+- It applies on every path that asks Superset for a number:
+  - the chat's tools;
+  - the explain card and `/explain`;
+  - saved answers, and the suggested questions they feed. The scope is part of the access they are kept under, so an
+    answer saved under it is never served without it;
+  - computed charts, board data and filter menus.
+
+  It is added to the person's own
   Superset access and row-level security, never in place of it.
 - A dashboard filter can't widen it. Picking another campaign on the dashboard adds that filter to the scope's, so the
   answer is empty, not another campaign's.
 - A dataset without the column can't be narrowed, so a question about it is refused (`OUT_OF_SCOPE`). The startup log
   names such datasets. A clause on a dimension the pack doesn't have refuses every question, and the log says so.
-- It narrows what Lenspack answers. Superset draws its own charts, including any chart the chat adds to a dashboard:
-  give the dashboard a filter on the same column, or a row-level security rule, to pin those too.
+- It narrows what Lenspack answers. Superset draws its own charts, including any chart the chat adds to a dashboard.
+  To pin those too, give the dashboard a filter on the same column, or a row-level security rule.
 - The settings API (`GET /_superset/settings`) shows it as `scope`.
 - With [several packs](../hosts/superset/packs.md), each pack has its own `scope:`, and the top-level one can't be
   set. A pack without one carries none; Superset's row-level security still applies to it.

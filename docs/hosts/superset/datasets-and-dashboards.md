@@ -27,11 +27,19 @@ Each change is one warning line in the log and in the settings API (`warnings`).
 
 ## The overlay
 
-What Superset has no field for comes from `overlay:` in `superset.yaml`: the pack's `description` and `instructions`, a
-`timeZone`, entity names and `entities` settings, `hints` and `labels` for keys, `hierarchies`, `examples` (written per
-language if you like; see [Languages](../../features/languages.md#suggested-questions-in-several-languages)), `geo` for
-maps, `mapStyle`, and `panel` (`float` or `dock`, the chat's starting form). `exclude`, `notDimensions` and `measures`
-are described [below](#setting-it-all-up-in-supersetyaml).
+What Superset has no field for comes from `overlay:` in `superset.yaml`:
+
+- the pack's `description` and `instructions`;
+- a `timeZone`;
+- entity names and `entities` settings;
+- `hints` and `labels` for keys;
+- `hierarchies`;
+- `examples`, written per language if you like (see
+  [Languages](../../features/languages.md#suggested-questions-in-several-languages));
+- `geo` for maps, and `mapStyle`;
+- `panel`: `float` or `dock`, the chat's starting form.
+
+`exclude`, `notDimensions` and `measures` are described [below](#setting-it-all-up-in-supersetyaml).
 
 ```yaml
 overlay:
@@ -65,13 +73,13 @@ overlay:
 - A column is matched by name, in any case (`CustomerName` matches `customername`), or by its key (`customer_name`).
 - An excluded column is never a dimension, a measure, a map's coordinates or a time column. No query can read it, so
   no answer, explain card or sample row can show it.
-- A dashboard filter on an excluded column stays on the dashboard, but it is not passed to the chat: its value never
+- A dashboard filter on an excluded column stays on the dashboard, but it is not passed to the chat. Its value never
   reaches the model, a saved answer or the usage records. "How this was worked out" says that a dashboard filter on a
   field the assistant does not use was not applied, without naming the field or its value. The model is told about
   such a filter without its column name, its default values or its own name (it is "Filter on a field this assistant
   does not use"; Superset keeps its real name).
 - A Superset chart the assistant keeps as it is (see below) is described to the model without naming an excluded
-  column: a chart split by, filtered on or mapped from one says "a field this assistant does not use". Chart titles
+  column. A chart split by, filtered on or mapped from one says "a field this assistant does not use". Chart titles
   and Markdown notes are shown as their authors wrote them.
 - The exclusion wins over `notDimensions` and `measures`: a measure that reads an excluded column is refused.
 - Superset itself is unchanged: its charts can still group by the column.
@@ -117,13 +125,14 @@ overlay:
   aggregate and the column (or, with `where`, the aggregate over the rows the conditions keep, written from the
   checked column names with the values quoted). Superset puts it in its query for the dataset, so the person's
   dataset access, Superset's row-level security and the pack's own scope apply exactly as for a saved metric.
-- A chart the chat makes with one is saved in Superset with that ad hoc metric, and a chart someone makes in Superset
+- A chart the chat makes with one is saved in Superset with that ad hoc metric. A chart someone makes in Superset
   with the same aggregate of the same column reads back as the measure.
 - Keep these to simple base measures. Rates, shares and changes come from Lenspack's compute step (see
   [Computed charts](computed-charts.md)), never from a measure.
-- Each one is checked against the dataset as Superset describes it. A dataset not listed, a column that isn't there,
-  an excluded column, an aggregate not in the list, a sum of a text column or a key already taken leaves that measure
-  out with a warning in the log and in the settings API (`warnings`). Lenspack still starts.
+- Each one is checked against the dataset as Superset describes it. A measure is left out if it names a dataset not
+  listed, a column that isn't there or an excluded column. So is one with an aggregate not in the list, a sum of a text
+  column or a key already taken. Each is a warning in the log and in the settings API (`warnings`), and Lenspack still
+  starts.
 
 ### Labels in several languages
 
@@ -175,9 +184,9 @@ What it gives:
   `returns`, which has no `campaign` column, refused rather than answered for every campaign;
 - suggested questions in French.
 
-A change to `superset.yaml` takes effect when Lenspack restarts. Admins can change the overlay's description,
-instructions, labels, hints, measures, example questions, `notDimensions` and hierarchies, and add exclusions, while it
-runs, with no restart: see [Changing the pack while it runs](pack-runtime.md).
+A change to `superset.yaml` takes effect when Lenspack restarts. While it runs, admins can change the overlay's
+description, instructions, labels, hints, measures, example questions, `notDimensions` and hierarchies, and add
+exclusions. That needs no restart: see [Changing the pack while it runs](pack-runtime.md).
 
 ## Numbers, from Superset
 
@@ -186,12 +195,12 @@ chat as on the dashboard, and Superset's row-level security applies. There are n
 reads one dataset. Shares, the "Other" group and extra measures are worked out by Lenspack afterwards.
 
 **Time zones.** Superset cuts time into days with no time zone. A dataset whose time column holds calendar dates
-(`DATE`, or ClickHouse's `Date` and `Date32`) needs none: the catalogue marks it `type: date`, its days, weeks and
-months are drawn in a pack with any `timeZone`, and a window is sent as the dates it holds in that zone ("the last 7
+(`DATE`, or ClickHouse's `Date` and `Date32`) needs none. The catalogue marks it `type: date`, and its days, weeks
+and months are drawn in a pack with any `timeZone`. A window is sent as the dates it holds in that zone ("the last 7
 days" ends today in the pack's zone). In a pack outside UTC, a series over a time column with a time of day is
-refused, and the refusal says what works: a date column, or a pack that keeps UTC. Lenspack says this at start-up
-too: a warning in the log and in the settings API's `warnings` names each dataset and column it affects, so it is
-not found one question at a time.
+refused. The refusal says what works: a date column, or a pack that keeps UTC. Lenspack also says this at start-up,
+so it is not found one question at a time. A warning in the log and in the settings API's `warnings` names each
+dataset and column it affects.
 
 ## Which dashboards the assistant is on
 
@@ -217,10 +226,10 @@ With `listed`:
   its slug, a dashboard is looked up by its id first;
 - it holds for everyone, admins too. It only narrows what Superset allows: a listed dashboard still opens only for
   people Superset lets view it;
-- [personal dashboards](../../features/personal-dashboards.md) stay usable while that feature is on: a copy of a
-  listed dashboard (or a copy of that copy) and a blank one made through the assistant are in scope too. A copy of
-  a dashboard outside the list is not, and "My dashboards" leaves it out (it still counts toward the person's limit,
-  and the admin's list of everyone's dashboards still shows it).
+- [personal dashboards](../../features/personal-dashboards.md) stay usable while that feature is on. A copy of a
+  listed dashboard (or a copy of that copy) is in scope too, and so is a blank one made through the assistant. A copy
+  of a dashboard outside the list is not, and "My dashboards" leaves it out. It still counts toward the person's
+  limit, and the admin's list of everyone's dashboards still shows it.
 
 The start-up log says the scope (`dashboards: listed (25, 31)` or `dashboards: any`), and so does the settings API
 (`dashboardScope`). A value other than `any` or `listed`, or `listed` with no dashboards listed, stops Lenspack at
@@ -232,35 +241,37 @@ a question is asked on picks the pack.
 ## Dashboards are boards
 
 Lenspack reads a dashboard as a board: charts become widgets, markdown blocks become text widgets, and the layout
-becomes the grid. A chart Lenspack cannot say exactly (custom SQL filters, ad hoc metrics other than the simple ones
-below, a heatmap shaded per row or column) is kept as Superset's: a widget the model can move, resize or remove but
-not rewrite. So is a chart whose dataset is not in `datasets:`, and the chat cannot answer questions from that dataset.
+becomes the grid. Some charts Lenspack cannot say exactly: custom SQL filters, ad hoc metrics other than the simple
+ones below, a heatmap shaded per row or column. Such a chart is kept as Superset's, a widget the model can move,
+resize or remove but not rewrite. So is a chart whose dataset is not in `datasets:`, and the chat cannot answer questions from that dataset.
 
-The chat is told which of the two reasons applies to each chart kept as Superset's, so its reply names the real one:
-"its data isn't connected to the assistant" (the dataset is not in `datasets:`) or "the assistant can't rebuild it
-exactly" (it reads the data, but not that chart's custom filter, metric or chart type).
+The chat is told which of two reasons applies to each chart kept as Superset's, so its reply names the real one:
+
+- "its data isn't connected to the assistant": the dataset is not in `datasets:`;
+- "the assistant can't rebuild it exactly": it reads the data, but not that chart's custom filter, metric or chart
+  type.
 
 **A dashboard about other data.** With `dashboardScope: any`, the assistant also shows on dashboards built on
 datasets the pack does not list, for example a dashboard about another campaign. When a dashboard has charts and
 every one of them reads a dataset outside `datasets:`, the chat is told that this dashboard's data isn't connected to
-it. It then says so before answering a question about the data, never presents figures from the pack's own datasets
-as being about this dashboard, and adds no charts from them unless the person asks after being told. Saved answers are
+it. It then says so before answering a question about the data. It never presents figures from the pack's own
+datasets as being about this dashboard, and adds no charts from them unless the person asks after being told. Saved answers are
 not used there. The log says it once when the dashboard is read (`none of its charts reads a dataset of the pack …`).
 A dashboard with no charts yet (a new one, or one with notes only) is not treated this way. To connect such a
 dashboard, add its datasets to `datasets:`.
 
 **Ad hoc metrics.** Charts made in Superset often use an ad hoc metric rather than a saved one. One that is a single
 plain aggregate is read as the pack measure with the same aggregation and column, a saved metric or an overlay
-measure (a saved metric first): `SUM(col)`, `COUNT(*)` (or ClickHouse's `count()`), `COUNT(col)`,
-`COUNT(DISTINCT col)`, `MIN(col)`, `MAX(col)` and `AVG(col)`, in any case, with spaces or a quoted column
-(`` `col` ``, `"col"`), and the same aggregates made in Superset's own metric editor. So a tile with
+measure (a saved metric first). The plain aggregates are `SUM(col)`, `COUNT(*)` (or ClickHouse's `count()`),
+`COUNT(col)`, `COUNT(DISTINCT col)`, `MIN(col)`, `MAX(col)` and `AVG(col)`. They match in any case, with spaces or a
+quoted column (`` `col` ``, `"col"`), and so do the same aggregates made in Superset's own metric editor. So a tile with
 `SUM(quantity)` reads as the saved metric `items_sold` whose SQL is `SUM(quantity)`, and the chat can answer about it.
 Anything else (`SUM(a) / NULLIF(COUNT(*), 0)`, a `CASE`, an aggregate of a column Superset computes from an
 expression, or one no measure matches) stays Superset's. A chart's simple filters on a dimension (`=`, `!=`, `IN`,
 `NOT IN`, `>=`, `<=`) are read as the widget's filters; a custom SQL filter stays Superset's.
 
 **Notes.** A board holds no URLs, but Superset draws a markdown block with links. So a note Lenspack writes or
-changes is made plain before it is saved: a link becomes its text, and HTML and bare web or e-mail addresses are not
+changes is made plain before it is saved. A link becomes its text, and HTML and bare web or e-mail addresses are not
 drawn as tags or links. Bold, lists and the rest of the formatting are kept. A markdown block someone wrote in Superset
 keeps its text while Lenspack leaves the note unchanged.
 
@@ -269,14 +280,14 @@ Lenspack change is sent to Superset before it counts, and a change Superset refu
 what changed: `POST`/`PUT /api/v1/chart`, then the dashboard's layout, title and filters. Lenspack's version history
 is the undo Superset lacks; today it is kept in memory (see [Stores](../../architecture/stores.md)).
 
-**Tabs and columns.** A dashboard's layout is read from the top down, through tabs (top-level, inside the grid, or
-inside other tabs) and columns, so the board lists every chart Superset draws, tab after tab. The chat is told what is
+**Tabs and columns.** A dashboard's layout is read from the top down, through tabs and columns. Tabs can be
+top-level, inside the grid or inside other tabs. So the board lists every chart Superset draws, tab after tab. The chat is told what is
 on each tab and which tab the viewer has open (the overlay sends it with each message). On a dashboard with tabs or
 columns Lenspack keeps the layout and changes it in place (`layout.ts`):
 
-- a new chart goes on the tab of the widget its placement names (`after:` or `below:`), else at the top or bottom of
-  the viewer's tab, else where Superset puts charts that have no place: the first top-level tab, or the grid when the
-  tabs sit inside it. Never under the grid that top-level tabs leave behind, where Superset draws nothing;
+- a new chart goes on the tab of the widget its placement names (`after:` or `below:`). With no such widget, it goes
+  at the top or bottom of the viewer's tab. Failing that, it goes where Superset puts charts that have no place: the
+  first top-level tab, or the grid when the tabs sit inside it. Never under the grid that top-level tabs leave behind, where Superset draws nothing;
 - a resize changes the chart where it is (a row then wider than 12 columns wraps onto a new row in place);
 - a removal takes out that one placement (a chart placed in two tabs keeps the other) and any row it empties;
 - a restore puts a removed chart back where it was: the same chart, unless Lenspack made it, in its tab and row;
@@ -301,16 +312,22 @@ A dashboard's native filters (`json_metadata.native_filter_configuration`) are r
 each with the charts its scope covers and the value it is set to by default, so the chat can say what the dashboard
 is filtered to.
 
-Every other filter stays exactly as Superset has it and is shown to the model as "Superset-only filter: <name>",
-with what it does: a numeric range, a time grain or time column picker, a value filter on a column outside the pack,
-one that excludes the values picked or picks its first value, one reading several datasets, or a time range default
-other than "last N days or months".
+Every other filter stays exactly as Superset has it:
+
+- a numeric range;
+- a time grain or time column picker;
+- a value filter on a column outside the pack;
+- one that excludes the values picked or picks its first value;
+- one reading several datasets;
+- a time range default other than "last N days or months".
+
+The model sees each of these as "Superset-only filter: <name>", with what it does.
 
 The chat can add, change (label, charts, default) and remove filters, and remove a Superset-only one, but never
 rewrite one. Writing back changes only the filters the board changed; every other key, section heading and filter
-is kept as it was. What a viewer has picked in Superset's filter bar is not sent to the chat yet: the chat answers
-over everything the person may see (their row-level security and the pack's `scope` still apply), not only what the
-filters show, so its number can differ from a filtered dashboard's. Ask for the area in the question ("in district
+is kept as it was. What a viewer has picked in Superset's filter bar is not sent to the chat yet. The chat answers
+over everything the person may see, not only what the filters show. Their row-level security and the pack's `scope`
+still apply. So its number can differ from a filtered dashboard's. Ask for the area in the question ("in district
 X") to narrow it. See [Filters](../../concepts/filters.md#2-a-boards-filter-bar). On Superset 6.1 the filter bar also holds "chart
 customizations" and a timestamp switch; Lenspack leaves both untouched.
 
@@ -334,9 +351,15 @@ and `mapbox_style` from `overlay.mapStyle`. The default style is Superset's own 
 `GET /api/v1/chart/<id>/data` get the same points as the dashboard; Lenspack reads them through
 `/api/v1/chart/data`.
 
-A `deck_scatter` made in Explore reads back as a map when every setting maps: latlong on the entity's location
-columns, a fixed or saved-metric radius, a dimension colour, at most one dimension in `js_columns`, no time grain and
-no JavaScript; otherwise it stays Superset's. Shaded areas (`deck_polygon`) are not done: they need boundary shapes
+A `deck_scatter` made in Explore reads back as a map when every setting maps:
+
+- latlong on the entity's location columns;
+- a fixed or saved-metric radius;
+- a dimension colour;
+- at most one dimension in `js_columns`;
+- no time grain and no JavaScript.
+
+Otherwise it stays Superset's. Shaded areas (`deck_polygon`) are not done: they need boundary shapes
 in a dataset column.
 
 ---

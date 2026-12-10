@@ -1,8 +1,8 @@
 # The admin API key
 
-An admin API key lets a script, or a person at a terminal, do everything an admin can do on the admin pages: read and
-change settings, switch features, pick the chat model, add admins and users, read the audit log and usage, clear saved
-answers and edit the pack's definitions. It works through Superset's public address, so you need no access to the
+An admin API key lets a script, or a person at a terminal, do everything an admin can do on the admin pages. It can
+read and change settings, switch features, pick the chat model, add admins and users, read the audit log and usage,
+clear saved answers and edit the pack's definitions. It works through Superset's public address, so you need no access to the
 server itself.
 
 **It is a master key.** Whoever holds it is an admin, whatever [admin access mode](admin-access.md) the deployment
@@ -14,8 +14,8 @@ It is off by default. With no key set, nothing changes.
 ## What a key can and can't do
 
 - **Can:** call every admin route (listed [below](#what-you-can-do-with-it)). It counts as an admin who may also see user
-  names (on the usage board, in the usage report and on the Telemetry tab), and as an owner under `superset-users`, so it can add and remove
-  admins in every mode.
+  names (on the usage board, in the usage report and on the Telemetry tab). It also counts as an owner under
+  `superset-users`, so it can add and remove admins in every mode.
 - **Can't:** use the chat, read boards or data, or open anyone's own dashboards. It is not a Superset user, so it has
   none of Superset's data rights. A request with a key to any route that is not an admin route is refused with `403`
   (`"code": "api-key-admin-only"`), and the key isn't even checked there.
@@ -75,9 +75,9 @@ It is off by default. With no key set, nothing changes.
    ```
 
    The server's log at start says how many keys there are and their names, never a key:
-   `admin API keys: 1 (ci) from LENSPACK_ADMIN_API_KEYS; …`. A bad entry (no colon, a name used twice, a plain key
-   under 32 characters, a hash that doesn't read, a file that can't be read) stops the server at start, naming the
-   entry, never the key.
+   `admin API keys: 1 (ci) from LENSPACK_ADMIN_API_KEYS; …`. A bad entry stops the server at start, naming the
+   entry, never the key. Bad entries are: no colon, a name used twice, a plain key under 32 characters, a hash that
+   doesn't read, or a file that can't be read.
 
 ## Where to send it
 
@@ -108,7 +108,7 @@ curl -s -H "$AUTH" $LP/settings
 ```
 
 **Don't undo someone else's change.** Every settings answer carries the revision it is at as its `ETag`. Send it back
-as `If-Match`, and a change to something changed since is refused with `409` and the values as they are now, instead of
+as `If-Match`. A change to something changed since is then refused with `409` and the values as they are now, instead of
 silently overwriting it (see [Changes made elsewhere](../hosts/superset/settings.md#changes-made-elsewhere)). Without
 `If-Match`, the last change wins, as before.
 
@@ -145,8 +145,8 @@ curl -s -X DELETE -H "$AUTH" "$LP/limits?user=<name>"
 curl -s -X PUT -H "$AUTH" -H 'content-type: application/json' -d '{"name": "Field helper"}' $LP/settings/brand
 ```
 
-**Change the budget, the models that answer, or how long the audit log is kept** (`null` hands a value back to the
-deploy config; every option that can change is on [What can change without a redeploy](../hosts/superset/runtime.md)):
+**Change the budget, the models that answer, or how long the audit log is kept.** `null` hands a value back to the
+deploy config. Every option that can change is on [What can change without a redeploy](../hosts/superset/runtime.md):
 
 ```sh
 curl -s -X PUT -H "$AUTH" -H 'content-type: application/json' -d '{"usdPerDay": 20}' $LP/settings/budget
@@ -214,8 +214,8 @@ curl -s -H "$AUTH" $LP/turns
 ```
 
 **Read what chat has cost**: today's spend and since the count began, the totals per day, each person's spend and
-number of answers, and the budget caps and question limits, the same numbers as `GET /api/_usage` (fields in the
-[HTTP API](../reference/http-api.md#usage)). It changes nothing:
+number of answers, and the budget caps and question limits. These are the same numbers as `GET /api/_usage` (fields in
+the [HTTP API](../reference/http-api.md#usage)). It changes nothing:
 
 ```sh
 curl -s -H "$AUTH" $LP/usage
@@ -266,9 +266,15 @@ own. Each wrong key is in the audit log as `api:?` with the address, never the k
 
 ## What still needs a redeploy
 
-Most options can change with a key: the budget caps, which models answer and their roles, the audit log's retention,
-how the chat opens, where the admin pages are, everything on the settings page, and a narrower data boundary (fewer
-datasets, more filters, fewer dashboards, stricter access). The whole list, option by option,
+Most options can change with a key:
+- the budget caps;
+- which models answer, and their roles;
+- the audit log's retention;
+- how the chat opens, and where the admin pages are;
+- everything on the settings page;
+- a narrower data boundary (fewer datasets, more filters, fewer dashboards, stricter access).
+
+The whole list, option by option,
 is on [What can change without a redeploy](../hosts/superset/runtime.md). These stay in `superset.yaml` or the
 environment:
 

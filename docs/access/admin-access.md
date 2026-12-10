@@ -20,18 +20,21 @@ more data. Whatever mode you pick, people still see only the datasets, rows and 
 | As above, plus a way in if no owner can sign in to Superset | `superset-users,password` | Owners and the people they add, plus named passwords kept for emergencies. |
 | The assistant's operators have no Superset account, or you can't count on Superset's user list | `password` | A named password for each admin, from your deployment's secrets, on a sign-in page of its own. |
 
-**For scripts and for when nobody can sign in**, any mode can have an [admin API key](admin-api.md) beside it: a master
-key, sent as a header through Superset's address, that does whatever an admin can on the admin pages.
+**For scripts and for when nobody can sign in**, any mode can have an [admin API key](admin-api.md) beside it. It is
+a master key, sent as a header through Superset's address. It does whatever an admin can on the admin pages.
 
 **Use a role of its own.** Under `superset-role`, create a Superset role named `Lenspack admin` (it needs no
 permissions) and set `LENSPACK_ADMIN_ROLES="Lenspack admin"`. Superset's own `Admin` role is still the default, so
 existing deployments keep working, but it makes every Superset Admin an assistant admin, and the log warns about it.
 
 **What `superset-role` can't stop.** Anyone who can edit roles in Superset (every Superset Admin) can give themselves
-the admin role. Lenspack can't prevent that under `superset-role`; it only makes it visible: the admin panel's
-**Access** tab lists everyone who has used admin rights, the audit log has a line the first time each person does, and
-every admin sees "New admin since your last visit" when someone new appears. If Superset Admins must not be able to make
-themselves assistant admins, use `superset-users`.
+the admin role. Lenspack can't prevent that under `superset-role`. It only makes it visible:
+
+- the admin panel's **Access** tab lists everyone who has used admin rights;
+- the audit log has a line the first time each person does;
+- every admin sees "New admin since your last visit" when someone new appears.
+
+If Superset Admins must not be able to make themselves assistant admins, use `superset-users`.
 
 ### Users
 
@@ -42,9 +45,10 @@ themselves assistant admins, use `superset-users`.
 | Both: a role for whole teams, plus a few people added by hand | `superset-role,granted` | Either one lets a person in. |
 | A Superset that exists only for the assistant | `everyone` | Everyone signed in to Superset. Not for a shared Superset. |
 
-**For a shared Superset** (one that several projects or organisations use), we recommend users `granted`, with a role as a
-fallback if one exists (`superset-role,granted`), and admins `superset-users` (with `password` added if operators need a
-way in without Superset).
+**For a shared Superset** (one that several projects or organisations use), we recommend:
+
+- users `granted`, with a role as a fallback if one exists (`superset-role,granted`);
+- admins `superset-users`, with `password` added if operators need a way in without Superset.
 
 Admins can always use the assistant, whatever the user mode.
 
@@ -71,15 +75,15 @@ person who qualifies under any of them is an admin. The order you write them in 
 
 ### The admins roster
 
-The **Access** tab lists everyone who has used admin rights on this deployment, in every mode: their name, how they
-qualified, when they were first seen and when they were last seen. It is kept in the state directory beside the
+The **Access** tab lists everyone who has used admin rights on this deployment, in every mode. It shows their name,
+how they qualified, and when they were first and last seen. It is kept in the state directory beside the
 settings, so it survives restarts.
 
 - **The first time** someone uses admin rights, the audit log gets an `admin first use` line naming them and how they
   qualified. If they later qualify another way (a role taken away, then a grant), it gets an `admin qualifies another way`
   line.
 - **New admin since your last visit:** when you come back after a break of 30 minutes or more, the admin panel names
-  anyone who used admin rights for the first time while you were away, at the top of every tab.
+  anyone who first used admin rights while you were away. The names show at the top of every tab.
 - **Being on the roster grants nothing.** It is a record. Who is an admin is decided by the mode, on every request.
 
 ### Superset roles (`superset-role`, the default)
