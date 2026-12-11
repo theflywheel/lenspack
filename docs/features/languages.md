@@ -15,6 +15,9 @@ The chat panel inside Superset has a language menu: **Auto**, **English**, **Fra
 step lines under a question such as "Ran a query", status and error lines, and limit messages. So do the suggested
 questions.
 A tool the panel has no words for shows a neutral "Other step" in the panel's language, never its internal name.
+A step that failed shows a short reason in the panel's language ("La source de données n'a pas répondu ; nouvel
+essai…"), never the technical message the model reads. See
+[What the model reads and what the person reads](../reference/errors.md#what-the-model-reads-and-what-the-person-reads).
 
 - **Auto** sends no language hint, and the reply follows the language of the person's latest message. When that
   message's words make its language clear (English, French, Portuguese or Hindi), the assistant is told it by name. So

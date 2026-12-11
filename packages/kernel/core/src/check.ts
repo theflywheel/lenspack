@@ -1,5 +1,5 @@
 import { type Catalogue, dimension as findDimension, entity as findEntity, isRate, measure as findMeasure } from "./catalogue";
-import { computeProblem } from "./compute";
+import { computeProblem, computedWidgetProblem } from "./compute";
 import { type BoardConfig, type Filter, type Problem, type Query, type Widget, measured, ratioTo } from "./schema";
 
 // What may go on a board: every key a query or a filter names exists in the
@@ -68,7 +68,8 @@ export function checkQuery(query: Query, catalogue: Catalogue): Problem | null {
     if (!findDimension(catalogue, clause.dimension)) return noDim(clause.dimension);
   }
   for (const key of ratioTo(query)) if (!findMeasure(catalogue, key)) return noMeasure(key);
-  const computing = computeProblem(query, measured(query) ? findMeasure(catalogue, query.measure) : null);
+  // A question may ask for several figures beside a computed one; a widget draws one computed measure.
+  const computing = computedWidgetProblem(query) ?? computeProblem(query, measured(query) ? findMeasure(catalogue, query.measure) : null);
   if (computing) return computing;
   if (measured(query) && query.measures) {
     for (const key of query.measures) if (!findMeasure(catalogue, key)) return noMeasure(key);

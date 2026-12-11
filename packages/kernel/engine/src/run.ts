@@ -1,9 +1,9 @@
-import { type BoardConfig, type BoardOp, MAX_OFFSET, type MeasuredQuery, type Query, measured, nearest } from "@lenspack/core";
+import { type BoardConfig, type BoardOp, type ComputedParts, MAX_OFFSET, type MeasuredQuery, type Query, computedParts, furtherMeasureWords, measured, nearest, overTime } from "@lenspack/core";
 import { type MeasureExpr, type Pack, type PackMeasure, evaluate, expandedExpr, formatExpr, natureOf, operands } from "@lenspack/pack";
 
 import { COMPUTE_ROWS, applyCompute, computeBase, computeRefusal, describeComputed, readWindow } from "./compute";
 import type { Connector } from "./connector";
-import { type DataRow, MAX_SERIES, type WidgetData, compared, limitGroups, sortGroups, sortSeries } from "./data";
+import { type DataRow, MAX_SERIES, SPLIT_ROWS, type WidgetData, compared, limitGroups, sortGroups, sortSeries } from "./data";
 import { drilledQuery, packAtLevel, viewedLevel } from "./levels";
 import { type Capabilities, type Ctx, ResolveError, SQL_CAPABILITIES, nowOf, resolve, timeWindowOf } from "./resolve";
 
@@ -194,6 +194,7 @@ export async function run(query: Query, opts: RunOptions): Promise<WidgetData> {
 // measure per group and time bucket, every group, within COMPUTE_ROWS), and
 // the steps run here, the same for every source.
 async function runComputed(query: MeasuredQuery, opts: RunOptions): Promise<WidgetData> {
+  if (query.measures?.length) return runComputedMeasures(query, opts);
   const refused = computeRefusal(query, opts.pack);
   if (refused) return refusal(refused);
   const ctx = { ...opts.ctx, now: nowOf(opts.ctx) };
@@ -207,6 +208,64 @@ async function runComputed(query: MeasuredQuery, opts: RunOptions): Promise<Widg
     if (e instanceof ResolveError) return refusal(e);
     throw e;
   }
+}
+
+/** The plain part of a computed question with further measures, asked for every group so each shown group is found. */
+const plainOf = (parts: ComputedParts): Query | null => (parts.plain ? (parts.plain.query.kind === "breakdown" ? { ...parts.plain.query, limit: SPLIT_ROWS } : parts.plain.query) : null);
+
+// A computed question with further measures (core computedParts). The steps run on the first measure. The ratio's own
+// two figures, and any further measure with no step over time, come from one plain query over the same groups. Each
+// further measure that takes the steps over time is computed on its own, so its own rules apply (its own window,
+// never past now, never added up when it does not add up). Every part reads on one clock, and each further figure
+// fills in the first measure's groups, in that row's `values`.
+async function runComputedMeasures(query: MeasuredQuery, opts: RunOptions): Promise<WidgetData> {
+  const refused = computeRefusal(query, opts.pack);
+  if (refused) return refusal(refused);
+  const parts = computedParts(query);
+  const { primary, plain, stepped } = parts;
+  const o = { ...opts, ctx: { ...opts.ctx, now: nowOf(opts.ctx) } };
+  const plainQuery = plainOf(parts);
+  const [main, base, others] = await Promise.all([runComputed(primary, o), plainQuery ? run(plainQuery, o) : null, Promise.all(stepped.map((s) => runComputed(s.query, o)))]);
+  if (main.error) return main;
+  if (base?.error) return base;
+  const failed = others.findIndex((d) => d.error);
+  if (failed >= 0) return { ...others[failed]!, error: furtherMeasureWords(stepped[failed]!.key, others[failed]!.error!) };
+  const lookup = (d: WidgetData) => {
+    const byKey = new Map(d.rows.map((r) => [keyOf(r), r]));
+    return (r: DataRow) => (query.kind === "value" ? d.rows[0] : byKey.get(keyOf(r)));
+  };
+  const fromBase = base ? lookup(base) : null;
+  const fromOthers = others.map(lookup);
+  const rows = main.rows.map((r): DataRow => {
+    const values: Record<string, number | null> = {};
+    if (plain && fromBase) {
+      // No records (no row, or a sum of nothing): 0 for a count or a sum, as the ratio counted it; no value otherwise.
+      const b = fromBase(r);
+      values[query.measure] = b?.value ?? emptyIs(opts.pack, query.measure);
+      for (const k of plain.keys) values[k] = b?.values?.[k] ?? emptyIs(opts.pack, k);
+    }
+    stepped.forEach((s, i) => (values[s.key] = fromOthers[i]!(r)?.value ?? null));
+    return { ...r, values };
+  });
+  const timed = query.compute!.steps.some(overTime);
+  const said: string[] = [];
+  if (plain) {
+    const ratio = query.compute!.steps.find((s) => s.op === "ratio")!;
+    const extra = plain.keys.filter((k) => k !== ratio.to);
+    said.push(
+      timed
+        ? `values: ${[query.measure, ...plain.keys].join(", ")} are plain figures over the whole time range, before any step`
+        : `values: ${query.measure} and ${ratio.to} are the two figures the ratio divides${extra.length ? `; ${extra.join(", ")}: plain figures over the same groups and time range` : ""}`,
+    );
+  }
+  stepped.forEach((s, i) => said.push(`values: ${s.key} is ${others[i]!.computed ?? "computed with the same steps"}`));
+  return {
+    ...main,
+    rows,
+    measures: [...(base?.measures ?? [{ key: query.measure, format: main.format }]), ...stepped.map((s, i) => ({ key: s.key, format: others[i]!.format }))],
+    approximate: main.approximate || base?.approximate || others.some((d) => d.approximate) || undefined,
+    notes: notesOf([main, ...(base ? [base] : []), ...others], said),
+  };
 }
 
 // A derived measure that is one other key: a per-level measure at this level.
@@ -389,6 +448,14 @@ export async function explain(query: Query, given: Omit<RunOptions, "timeoutMs">
   if (measured(query) && query.compute) {
     const refused = computeRefusal(query, opts.pack);
     if (refused) throw refused;
+    if (query.measures?.length) {
+      // Each part as it runs: the first measure with its steps, then the plain figures, then each further measure.
+      const parts = computedParts(query);
+      const plain = plainOf(parts);
+      const said = await Promise.all([explain(parts.primary, opts), ...(plain ? [explain(plain, opts)] : []), ...parts.stepped.map((s) => explain(s.query, opts))]);
+      const heads = [null, ...(plain ? [`-- the plain figures beside it: ${[query.measure, ...parts.plain!.keys].join(", ")}`] : []), ...parts.stepped.map((s) => `-- ${s.key}, with the same steps over time`)];
+      return merged(said.map((e, i) => (heads[i] ? `${heads[i]}\n${e.text}` : e.text)).join("\n"), said);
+    }
     const read = readWindow(query, timeWindowOf(query, opts.pack, opts.ctx), opts.pack.timeZone);
     const base = await explain(computeBase(query, read), { ...opts, baseRows: COMPUTE_ROWS });
     return { ...base, text: `-- computed after the source answers: ${describeComputed(query, opts.pack).text}\n-- the source answers the base: every group, at most ${COMPUTE_ROWS} numbers\n${base.text}` };
@@ -427,6 +494,12 @@ export function check(query: Query, given: Pack, opts: { ctx?: Ctx; capabilities
   if (measured(query) && query.compute) {
     const computing = computeRefusal(query, pack);
     if (computing) throw computing;
+    if (query.measures?.length) {
+      const parts = computedParts(query);
+      const plain = plainOf(parts);
+      for (const q of [parts.primary, ...(plain ? [plain] : []), ...parts.stepped.map((s) => s.query)]) check(q, pack, opts);
+      return;
+    }
     return check(computeBase(query), pack, opts);
   }
   const refused = wholeRefusal(query, pack, opts.ctx?.hidden);
@@ -573,7 +646,10 @@ export async function* exportPages(query: Query, given: RunOptions, limits: Expo
   }
 }
 
-/** The query behind a dimension's values: its groups by a count, largest first, optionally those containing q. */
+/**
+ * The query behind a dimension's values: its groups by a count, largest first, optionally those containing q (any
+ * case). At most 500, the most groups a breakdown may ask for.
+ */
 export function valuesQuery(dimension: string, pack: Pack, limit = 50, q = "", hidden?: ReadonlySet<string>): Query | null {
   const dim = pack.dimensions.find((d) => d.key === dimension);
   // A count the caller may use: a hidden one would refuse a dimension they may see.
@@ -583,7 +659,7 @@ export function valuesQuery(dimension: string, pack: Pack, limit = 50, q = "", h
     counts.find((m) => m.entity === dim?.entity) ??
     counts[0];
   if (!measure) return null;
-  return { kind: "breakdown", dimension, measure: measure.key, limit: Math.min(50, limit), sort: "desc", ...(q ? { filters: [{ dimension, op: "contains" as const, value: q }] } : {}) };
+  return { kind: "breakdown", dimension, measure: measure.key, limit: Math.min(500, limit), sort: "desc", ...(q ? { filters: [{ dimension, op: "contains" as const, value: q }] } : {}) };
 }
 
 /** Distinct values of a dimension, for filter controls. */

@@ -29,13 +29,39 @@ Always offered. In [`packages/kernel/agent/src/tools.ts`](../../packages/kernel/
 | Tool | What it does |
 |---|---|
 | `list_metrics` | the measures, dimensions and entities this person may use, with labels and hints; can be narrowed by a word |
-| `list_values` | a dimension's most common values, with row counts |
+| `list_values` | a dimension's most common values, with row counts; given part of a name, the values that contain it, or the closest ones (see [below](#finding-a-value-by-name)) |
 | `query` | runs one [query](query.md) through every guard and returns the rows; the same call checks a widget before it is added |
 | `explain` | compiles a query without running it: the native query, the entities and the scope; used to understand a refusal |
 | `propose_measure` | drafts a new measure for a person to review; it is not added to the pack and can't be queried until someone adds it to the pack file |
 
 The model never sees SQL it could edit. `query` and `explain` show the compiled query only to people allowed to see
 it.
+
+### Finding a value by name
+
+People rarely write a name exactly as the data has it. They leave accents off, put a space for a hyphen, slip on a
+letter, or speak it and get a sound-alike back from speech-to-text. So `list_values` looks for a name in three steps,
+and stops at the first that finds something:
+
+1. **As written.** Values that contain the text, in any case. The database does this.
+2. **Loosely.** Values that contain the text once accents, case, punctuation and spacing are set aside: "sainte
+   marie" finds "Clinique Sainte-Marie".
+3. **Close matches.** Values close to the text in spelling or in sound: "Cabacorro" finds "Poste de Santé Kabakoro",
+   and "Sinte Mari" finds "Clinique Sainte-Marie". Sound is compared with simple rules for French and English (c, k
+   and q sound alike, so do ch and sh, ph and f; doubled letters and silent endings don't count). Words many values
+   share, like "Centre" or "Clinique", count for less than the place's own name.
+
+Close matches come back in their own list, `closeMatches` (at most 5, best first), never mixed with the values that
+matched. The tool tells the model they are not exact: it should ask "Did you mean …?", or, if one is clearly meant,
+answer for it and say which name it used. It should never say a place doesn't exist while there are close matches.
+
+`query` does the same when a filter value matches nothing: it still answers with no rows, as asked, and `didYouMean`
+names the value the data has. When that value is only close, not the same name, a note says so. The query itself is
+never changed, so a name that isn't in the data can't widen an answer.
+
+The search only ever runs over values the person may already list: the same query, under the same row scope, hidden
+keys and limits as any other. Steps 2 and 3 look at the dimension's 500 most common values, plus those the database
+finds containing a word of the name, so a rare value is still found by one of its words.
 
 ## Reading and changing the board
 

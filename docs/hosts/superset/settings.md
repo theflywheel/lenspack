@@ -166,6 +166,10 @@ unreachable" with one of: connection refused, host not found, no connection, con
 or Superset is unavailable. A slow one becomes "did not answer in time". Any other error keeps its wording with URLs,
 hosts, ports and IP addresses taken out. The raw error goes to the server log.
 
+A read that could not reach Superset for a moment (no connection, or a 502, 503 or 504) is sent once more after half
+a second before the model hears of it. The person sees a short line in the panel's language, not the model's message.
+See [Refusal codes](../../reference/errors.md#when-the-data-source-fails).
+
 ---
 
 **Next:** [Versions](versions.md).

@@ -39,8 +39,9 @@ Where each step may go:
 - The other steps work on time buckets. A `series` runs them over its own grain. A `breakdown` or `value` must name
   the grain in `compute.grain`: there is no default, because "average per day" and "average per week" are
   different numbers.
-- A computed query has no `compare`, `share`, `other` or further `measures`, and a computed breakdown with steps
-  over time groups by one dimension (no `by`).
+- A computed query has no `compare`, `share` or `other`, and a computed breakdown with steps over time groups by one
+  dimension (no `by`). A question may list further `measures`; see
+  [Several measures in one question](#several-measures-in-one-question). A widget draws one computed measure.
 
 The query's kind is the shape of the answer. A computed `breakdown` draws as bars or a table, a computed `series`
 as a line, a computed `value` as a single number.
@@ -97,6 +98,38 @@ country.
 The agent's tools take the same steps as one string, like filters: `compute: "pct_change, mean"` with
 `grain: day`. They also accept `change`, `rolling_mean 7`, `rolling_sum 7`, `running_total`, `ratio orders`, and
 a closing `mean`, `sum`, `min`, `max`, `median` or `last`.
+
+## Several measures in one question
+
+People often want a rate and the numbers behind it at once: "units per order, and how many orders?". A question can
+list further `measures` next to its steps, and every figure comes back in one answer. The steps belong to the first
+measure (`measure`). Each further figure sits in the row's `values`, under its key.
+
+- **The ratio's own figures.** If a further measure is the ratio's divisor (`ratio orders` with `orders` also in
+  `measures`), it is simply the divisor. The answer gives the ratio, and both numbers it divided: the first measure
+  and the divisor, as plain figures over the same groups and time range.
+- **Other further measures, with steps over time.** Each one gets the same steps over time, but not the ratio. It is
+  worked out on its own, so its own rules apply. An average per day runs over that measure's own days, not the first
+  measure's. No bucket goes past now. A measure that does not add up is never added up.
+- **Other further measures, with only a ratio.** Each one is a plain figure over the same groups and time range.
+- **What is still refused.** A further measure the steps cannot take (a `sum` over time of an average) is refused,
+  and the refusal names it and says to ask it in a query of its own or drop it. A split series (`by`) still draws one
+  measure.
+
+The answer's notes say which figure is which: "orders and units are the two figures the ratio divides", or "units is
+average daily units: …, averaged over 20 days, …".
+
+**Units per order, with both figures**, in the `commerce` pack:
+
+```json
+{ "kind": "value", "measure": "units", "measures": ["orders"],
+  "compute": { "steps": [{ "op": "ratio", "to": "orders" }] } }
+```
+
+The row's value is units per order, and its `values` holds `units` and `orders`.
+
+A widget still draws one computed measure. Adding one with further measures is refused, and the refusal says what to
+do: drop the divisor from `measures`, and give each other measure a widget of its own.
 
 ## How zeros and gaps are treated
 

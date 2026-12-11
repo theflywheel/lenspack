@@ -36,3 +36,43 @@ export function sourceMessage(raw: string, reason: string | null = unreachableRe
   if (reason) return `The data source is unreachable (${reason}). The data could not be read; try again shortly.`;
   return scrubAddresses(raw);
 }
+
+/**
+ * What kind of failure a step met, for the words a person is shown (the model and the audit log keep the full
+ * message): a refusal of the question as asked ("refused"), one of the compute rules ("compute"), a source that
+ * could not be reached ("unreachable"), one that took too long ("timeout"), or a source that answered with an error
+ * ("failed").
+ */
+export type FailureKind = "refused" | "compute" | "unreachable" | "timeout" | "failed";
+
+/** A failed source call, said without addresses (sourceMessage), with its kind and whether trying again may help. */
+export class SourceError extends Error {
+  constructor(
+    message: string,
+    public readonly kind: "unreachable" | "timeout" | "failed",
+    /** A source out of reach for a moment (no connection, a gateway error), not a refused sign-in or a timeout. */
+    public readonly transient: boolean,
+  ) {
+    super(message);
+    this.name = "SourceError";
+  }
+}
+
+/** The SourceError for a failed source call: `reason` is the unreachable reason, when there is one. */
+export function sourceErrorOf(raw: string, reason: string | null = unreachableReason(raw)): SourceError {
+  const kind = reason === "timed out" ? "timeout" : reason === "sign-in refused" ? "failed" : reason ? "unreachable" : "failed";
+  return new SourceError(sourceMessage(raw, reason), kind, kind === "unreachable");
+}
+
+/**
+ * The kind of a failure a tool caught: a SourceError says its own; any other error is a refusal of the question as
+ * asked, unless its words are those of a source out of reach (a source that throws plain errors).
+ */
+export function failureKind(e: unknown): Exclude<FailureKind, "compute"> {
+  if (e instanceof SourceError) return e.kind;
+  const message = e instanceof Error ? e.message : String(e);
+  if (/^The data source did not answer in time/.test(message)) return "timeout";
+  if (/^The data source is unreachable/.test(message)) return "unreachable";
+  const reason = e instanceof Error && e.name !== "ResolveError" ? unreachableReason(message) : null;
+  return reason === "timed out" ? "timeout" : reason && reason !== "sign-in refused" ? "unreachable" : "refused";
+}

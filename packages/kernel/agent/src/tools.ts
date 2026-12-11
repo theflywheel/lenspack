@@ -1,11 +1,12 @@
 import { z } from "zod";
 
-import { type BoardConfig, type BoardOp, type BoardStore, CHART_KINDS, applyOps, type PersonalPort, type Filter, type Query, type Widget, describeChanges, layoutChanges, nearest, summarise, verifiedOnly, widgetTab } from "@lenspack/core";
-import { type Connector, type Ctx, type SourceCall, type WidgetData, checkOps, explain, nowOf, run, tracedConnector, valuesQuery } from "@lenspack/engine";
+import { type BoardConfig, type BoardOp, type BoardStore, CHART_KINDS, applyOps, type PersonalPort, type Filter, type Query, type Widget, describeChanges, layoutChanges, measured, nearest, summarise, verifiedOnly, widgetTab } from "@lenspack/core";
+import { type Connector, type Ctx, type DataRow, type FailureKind, type SourceCall, type WidgetData, checkOps, computeRefusal, explain, failureKind, nowOf, run, tracedConnector, valuesQuery } from "@lenspack/engine";
 import { shownConfig, showsStatement, visibleCatalogue } from "@lenspack/policy";
 import { AGGS, FORMATS, type Pack, catalogueFrom } from "@lenspack/pack";
 
 import { CHART, PAGE_SIZE, PATCH_SHAPE, PLACE, QUERY, QUERY_SHAPE, type QueryArgs, WIDGET_KINDS, WIDTH, assembleQuery, bool, droppedSummary, given, num, oneOf, parseClear, patchQuery, str } from "./args";
+import { closeValues, normaliseValue } from "./fuzzy";
 import { heldFields } from "./held";
 import { personalTools } from "./personal";
 import { type Proposal, type ProposalStore, memoryProposals } from "./proposals";
@@ -22,7 +23,8 @@ export type Tool<A extends z.ZodRawShape = z.ZodRawShape> = {
 /**
  * Keeps each tool's argument type inferred from its own schema while the collection stays a plain
  * Tool[]. A thrown error is returned, not raised: a raised one would end the turn, a returned one
- * lets the model retry.
+ * lets the model retry. `error` is the full message, for the model; `errorKind` names the kind of
+ * failure, so a chat panel can show the person a short line in their own language instead.
  */
 export function defineTool<A extends z.ZodRawShape>(t: Tool<A>): Tool {
   const execute = async (args: z.infer<z.ZodObject<A>>) => {
@@ -30,7 +32,7 @@ export function defineTool<A extends z.ZodRawShape>(t: Tool<A>): Tool {
       return await t.execute(args);
     } catch (e) {
       const err = (e && typeof e === "object" ? e : {}) as { message?: string; code?: unknown; nearest?: string };
-      return { ok: false, applied: false, error: err.message ?? String(e), ...(err.code && err.nearest ? { didYouMean: err.nearest } : {}) };
+      return { ok: false, applied: false, error: err.message ?? String(e), errorKind: failureKind(e), ...(err.code && err.nearest ? { didYouMean: err.nearest } : {}) };
     }
   };
   return { ...t, execute } as unknown as Tool;
@@ -134,10 +136,13 @@ export function queryResult(query: Query, data: Awaited<ReturnType<typeof run>>)
   };
 }
 
+/** A refused query's kind of failure: one of the compute rules, or a refusal of the question as asked. */
+export const refusalKind = (query: Query, pack: Pack): FailureKind => (measured(query) && query.compute && computeRefusal(query, pack) ? "compute" : "refused");
+
 /** A query already checked (a suggested question's), run under a caller's context: the query tool's result, or its error. */
 export async function checkedQuery(query: Query, o: { pack: Pack; connector: Connector; ctx?: Ctx; timeoutMs?: number }) {
   const data = await run(query, { pack: o.pack, connector: o.connector, ctx: o.ctx ?? {}, timeoutMs: o.timeoutMs });
-  return data.error ? { ok: false as const, error: data.error } : queryResult(query, data);
+  return data.error ? { ok: false as const, error: data.error, errorKind: refusalKind(query, o.pack) } : queryResult(query, data);
 }
 
 function countsNote(query: Extract<Query, { kind: "breakdown" }>, shown: number, records: number) {
@@ -169,6 +174,13 @@ function widgetChanges(before: Widget, after: Widget): string[] {
   for (const k of differ(was, now)) out.push(`${QUERY_PARTS[k] ?? k}${now[k] === undefined ? " removed" : ""}`);
   return out;
 }
+
+/** How many of a dimension's most common values a loose lookup by name ranks, and how many close matches it returns. */
+const POOL = 500;
+const CLOSE = 5;
+
+/** The words of a name, as written, that the source can search for on their own: the three longest of 4 letters or more. */
+const searchWords = (text: string) => [...new Set(text.split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length >= 4))].sort((a, b) => b.length - a.length).slice(0, 3);
 
 const targetsOf = (applies: string) => {
   const ids = applies.split(",").map((s) => s.trim()).filter(Boolean);
@@ -325,25 +337,70 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
   };
   const groups = async (dimension: string, q = "", exact?: string[]) => ((await values(dimension, q, 50, exact))?.rows ?? []).map((r) => r.group);
 
-  // A guessed value (the wrong case, a near spelling) returns nothing rather
-  // than an error. Only when a result is empty, name the value the data has.
+  // A name as a person wrote or said it often matches nothing as written: accents left off, a hyphen for a space, a
+  // spelling slip, a sound-alike from speech-to-text. A loose lookup ranks the values the caller may list (the pool,
+  // read through run like any query, so their scope and hidden keys apply); it never reads anything else.
+  const pool = async (dimension: string) => {
+    const all = await values(dimension, "", POOL);
+    // One "(none)" may have been dropped from a full answer.
+    return all && !all.error ? { rows: all.rows, partial: all.rows.length >= POOL - 1 } : null;
+  };
+  // With more values than the pool holds, a rare one is still found by a word of the text, as the source matches it.
+  async function looseRows(dimension: string, text: string, p: { rows: DataRow[]; partial: boolean }) {
+    let rows = p.rows;
+    if (p.partial)
+      for (const word of searchWords(text)) {
+        const more = await values(dimension, word, 50);
+        if (more && !more.error) rows = [...rows, ...more.rows.filter((r) => !rows.some((x) => x.group === r.group))];
+      }
+    return rows;
+  }
+  // The rows that contain the text once accents, case and punctuation are set aside; failing those, the closest.
+  const loose = (text: string, rows: DataRow[]) => {
+    const wanted = normaliseValue(text);
+    const same = wanted ? rows.filter((r) => normaliseValue(String(r.group)).includes(wanted)) : [];
+    const close = same.length ? [] : closeValues(text, rows.map((r) => String(r.group)), CLOSE).flatMap((v) => rows.filter((r) => String(r.group) === v));
+    return { same, close };
+  };
+
+  // A guessed value (the wrong case, a near spelling) returns nothing rather than an error. Only when a result is
+  // empty, name the value the data has, and say when it is only close. The query itself is never changed: a value
+  // the data does not have narrows to nothing, it never widens.
   async function closestValues(query: Query) {
     const fixed: string[] = [];
+    const close: string[] = [];
+    // Each value looked up by its words costs queries: a long "in" list looks up its first few that way.
+    let searched = 0;
     for (const f of query.filters ?? []) {
       const type = pack.dimensions.find((d) => d.key === f.dimension)?.type;
       if ((f.op !== "eq" && f.op !== "in") || (type !== "string" && type !== "enum")) continue;
       const wanted = (Array.isArray(f.value) ? f.value : [f.value]).map(String);
       // Looked up exactly, not in the top values: a rare value is still present.
       const present = await groups(f.dimension, "", wanted);
-      let top: string[] | null = null;
+      let p: Awaited<ReturnType<typeof pool>> | undefined;
       const near: string[] = [];
       for (const v of wanted) {
-        const hit = present.includes(v) ? v : (await groups(f.dimension, v)).find((x) => x.toLowerCase() === v.toLowerCase());
-        near.push(hit ?? nearest(v, (top ??= await groups(f.dimension))) ?? v);
+        if (present.includes(v)) {
+          near.push(v);
+          continue;
+        }
+        const n = normaliseValue(v);
+        const same = (await groups(f.dimension, v)).find((x) => normaliseValue(x) === n);
+        if (same) {
+          near.push(same);
+          continue;
+        }
+        p ??= await pool(f.dimension);
+        const rows = !p ? [] : searched++ < CLOSE ? await looseRows(f.dimension, v, p) : p.rows;
+        const names = rows.map((r) => String(r.group));
+        const hit = names.find((x) => normaliseValue(x) === n);
+        const guess = hit ?? closeValues(v, names, 1)[0] ?? nearest(v, names.slice(0, 50));
+        if (guess && !hit) close.push(`"${v}" is not a value of ${f.dimension}; "${guess}" is only close to it in spelling or sound. Ask the person whether they meant it, or say which name you used.`);
+        near.push(guess ?? v);
       }
       if (near.some((v, i) => v !== wanted[i])) fixed.push(`${f.dimension} ${f.op === "in" ? "in" : "="} ${near.join(", ")}`);
     }
-    return fixed.join("; ");
+    return { fixed: fixed.join("; "), close };
   }
 
   const tools: Tool[] = [
@@ -376,13 +433,14 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
         // One clock for the run and its description, so "the last 30 days" is named as the dates it read.
         const now = nowOf(ctx);
         const data = await run(query, { pack, connector: opts.onData ? tracedConnector(connector, sources) : connector, ctx: { ...ctx, now }, timeoutMs: opts.timeoutMs });
-        if (data.error) return { ok: false, error: data.error, ...(data.hint ? { didYouMean: data.hint } : {}) };
+        if (data.error) return { ok: false, error: data.error, errorKind: refusalKind(query, pack), ...(data.hint ? { didYouMean: data.hint } : {}) };
         observed({ tool: "query", query, data, sources, now });
         const { text } = await explain(query, { pack, connector, ctx });
-        const closest = data.total === 0 ? await closestValues(query) : "";
+        const closest = data.total === 0 ? await closestValues(query) : { fixed: "", close: [] };
         const dropped = droppedSummary(a);
-        const answered = dropped ? { ...data, notes: [dropped, ...(data.notes ?? [])] } : data;
-        return { ...queryResult(query, answered), ...(closest ? { didYouMean: closest } : {}), ...statement(text) };
+        const notes = [...(dropped ? [dropped] : []), ...closest.close];
+        const answered = notes.length ? { ...data, notes: [...notes, ...(data.notes ?? [])] } : data;
+        return { ...queryResult(query, answered), ...(closest.fixed ? { didYouMean: closest.fixed } : {}), ...statement(text) };
       },
     }),
     defineTool({
@@ -397,17 +455,34 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
     }),
     defineTool({
       name: "list_values",
-      description: "A dimension's most common values with their row counts.",
+      description:
+        "A dimension's most common values with their row counts. With q, the values containing that text, ignoring case, accents and punctuation. When none does, closeMatches lists values close to it in spelling or sound (a misspelt or misheard name): they are not exact matches, so offer them to the person (\"Did you mean …?\") and never say the value does not exist while there are close matches.",
       inputSchema: z.object({
         dimension: z.string().describe("The dimension key"),
-        q: str().describe("Optional: only values containing this text, any case"),
+        q: str().describe("Optional: a name or part of one, as the person wrote or said it"),
         limit: num(20, 2, 50).describe("How many values, at most 50"),
       }),
       async execute({ dimension, q, limit }) {
-        const data = await values(dimension, q.trim(), limit);
+        const text = q.trim();
+        const data = await values(dimension, text, limit);
         if (!data) return { ok: false, error: `"${pack.pack}" has no count measure to list values with` };
         if (data.error) return { ok: false, error: data.error, ...(data.hint ? { didYouMean: data.hint } : {}) };
-        return { ok: true, dimension, values: data.rows.map((r) => ({ value: r.group, count: r.count })) };
+        const listed = (rows: DataRow[]) => rows.map((r) => ({ value: r.group, count: r.count }));
+        if (!text || data.rows.length) return { ok: true, dimension, values: listed(data.rows) };
+        // Nothing contains the text as written: look again, loosely, over the values this caller may list.
+        const p = await pool(dimension);
+        if (!p) return { ok: true, dimension, values: [] };
+        const { same, close } = loose(text, await looseRows(dimension, text, p));
+        if (same.length) return { ok: true, dimension, values: listed(same.slice(0, limit)), note: `No value contains "${text}" as written; these do once accents, case and punctuation are set aside.` };
+        if (close.length)
+          return {
+            ok: true,
+            dimension,
+            values: [],
+            closeMatches: listed(close),
+            note: `No value contains "${text}". closeMatches are the values closest to it in spelling or sound, best first, and none is an exact match: ask the person which they meant ("Did you mean …?"), or if one is clearly what they meant, use it and say which name you used.`,
+          };
+        return { ok: true, dimension, values: [], note: `No value of ${dimension} contains "${text}" or is close to it in spelling or sound${p.partial ? `, among its ${POOL} most common values and those containing a word of it` : ""}.` };
       },
     }),
     defineTool({
