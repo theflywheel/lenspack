@@ -30,7 +30,8 @@ export function computeProblem(query: Query, measure?: Pick<CatalogueMeasure, "f
   if (kind === "breakdown" && (query.compare || query.share || query.other))
     return { error: "A computed breakdown has no previous period, share or Other row; for a change over time, use the change step", hint: "change" };
   if (kind === "value" && query.compare) return { error: "A computed value has no previous-period comparison; for a change over time, use a series with the change step", hint: "change" };
-  if (query.measures?.length) return { error: "Steps apply to one measure; put further measures in a widget of their own", hint: "measures" };
+  if (query.measures?.length && kind === "series" && query.by)
+    return { error: `A split series draws one measure. Ask "${query.measure}" with these steps split by ${query.by}, and each further measure in a query of its own`, hint: "measures" };
   for (const [i, s] of steps.entries()) {
     if (s.op === "ratio" && i > 0) return { error: "A ratio comes first: it divides the two measures at the query's own grain, before any step over time", hint: "ratio" };
     if (s.op === "over_time" && i < steps.length - 1) return { error: `"${s.fn}" over time collapses the time buckets into one number, so it is the last step`, hint: s.fn };
@@ -56,6 +57,52 @@ export function computeProblem(query: Query, measure?: Pick<CatalogueMeasure, "f
     return { error: "A ratio alone is computed per group, not per time bucket, so it takes no grain; drop the grain, or add a step over time" };
   }
   return addingProblem(query, measure);
+}
+
+/**
+ * A computed query with further measures, as the queries that answer it (docs/features/compute.md, "Several
+ * measures in one question"). The steps belong to the first measure (`primary`). A ratio's divisor listed again
+ * in measures is just the divisor. The ratio's own two measures come back as plain figures beside it (`plain`:
+ * the same groups, filters and time range, no steps). Any other further measure gets the same steps over time,
+ * without the ratio, each run on its own so its own rules apply (`stepped`); with no step over time it is a
+ * plain figure too. Meant for a query that has both further measures and steps.
+ */
+export type ComputedParts = { primary: MeasuredQuery; plain: { query: MeasuredQuery; keys: string[] } | null; stepped: { key: string; query: MeasuredQuery }[] };
+
+export function computedParts(query: MeasuredQuery): ComputedParts {
+  const { measures, ...rest } = query;
+  const primary = rest as MeasuredQuery;
+  const compute = query.compute!;
+  const ratio = compute.steps.find((s) => s.op === "ratio");
+  const timed = compute.steps.filter(overTime);
+  const others = [...new Set((measures ?? []).filter((k) => k !== query.measure && k !== ratio?.to))];
+  const plainKeys = [...(ratio ? [ratio.to] : []), ...(timed.length ? [] : others)];
+  let plain: ComputedParts["plain"] = null;
+  if (plainKeys.length) {
+    // The same question without steps: a series keeps its own grain; a breakdown or value has no compute grain to keep.
+    const { compute: _compute, ...bare } = primary;
+    plain = { query: { ...bare, measures: plainKeys } as MeasuredQuery, keys: plainKeys };
+  }
+  const stepped = timed.length ? others.map((key) => ({ key, query: { ...primary, measure: key, compute: { ...compute, steps: timed } } as MeasuredQuery })) : [];
+  return { primary, plain, stepped };
+}
+
+/** A further measure's refusal, said so the model knows exactly what to ask instead. */
+export const furtherMeasureWords = (key: string, why: string) => `"${key}", a further measure here, cannot be answered with these steps: ${why}. Ask "${key}" in a query of its own, or drop it from measures`;
+
+/**
+ * Why a widget's computed query cannot carry further measures, or null. A question may ask for several figures at
+ * once (computedParts); a widget draws one computed measure, so the extra ones go in widgets of their own.
+ */
+export function computedWidgetProblem(query: Query): Problem | null {
+  if (!measured(query) || !query.compute || !query.measures?.length) return null;
+  const ratio = query.compute.steps.find((s) => s.op === "ratio");
+  const others = query.measures.filter((k) => k !== ratio?.to && k !== query.measure);
+  const divisor = ratio && query.measures.includes(ratio.to) ? `"${ratio.to}" is already the ratio's divisor, so drop it from measures.` : "";
+  const rest = others.length
+    ? `A widget with compute steps draws one measure: keep "${query.measure}" with its steps in this widget, and add ${others.map((k) => `"${k}"`).join(", ")} as ${others.length === 1 ? "a widget of its" : "widgets of their"} own.`
+    : "";
+  return { error: [divisor, rest].filter(Boolean).join(" "), hint: "measures" };
 }
 
 /**

@@ -35,6 +35,7 @@ const TABLES: [string, string][] = [
   ["chat.js", "EXPLAIN_STRINGS"],
   ["chat.js", "TEL_STRINGS"],
   ["chat.js", "TOOL"],
+  ["chat.js", "STEP_ERR"],
   ["chat.js", "NAMES_IN"],
   ["mine.js", "S"],
   ["mine.js", "TOOLS"],
@@ -82,7 +83,15 @@ describe("the step lines in the panel's language", () => {
     delete (window as unknown as Record<string, unknown>).LenspackMine;
   });
 
-  async function steps(locale: string) {
+  const STEPS: unknown[] = [
+    { type: "tool-input-available", toolCallId: "c1", toolName: "query", input: {} },
+    { type: "tool-output-available", toolCallId: "c1", output: { ok: true } },
+    { type: "tool-input-available", toolCallId: "c2", toolName: "add_widget", input: { widget: { title: "Visits" } } },
+    { type: "tool-input-available", toolCallId: "c3", toolName: "save_layout", input: {} },
+    { type: "tool-input-available", toolCallId: "c4", toolName: "some_new_tool", input: {} },
+  ];
+
+  async function steps(locale: string, parts: unknown[] = STEPS) {
     document.body.innerHTML = "";
     const app = document.createElement("div");
     app.id = "app";
@@ -90,16 +99,7 @@ describe("the step lines in the panel's language", () => {
     document.body.append(app);
     const enc = new TextEncoder();
     const ev = (e: unknown) => `data: ${JSON.stringify(e)}\n\n`;
-    const frames = [
-      ev({ type: "tool-input-available", toolCallId: "c1", toolName: "query", input: {} }),
-      ev({ type: "tool-output-available", toolCallId: "c1", output: { ok: true } }),
-      ev({ type: "tool-input-available", toolCallId: "c2", toolName: "add_widget", input: { widget: { title: "Visits" } } }),
-      ev({ type: "tool-input-available", toolCallId: "c3", toolName: "save_layout", input: {} }),
-      ev({ type: "tool-input-available", toolCallId: "c4", toolName: "some_new_tool", input: {} }),
-      ev({ type: "text-delta", id: "t", delta: "ok" }),
-      ev({ type: "finish" }),
-      "data: [DONE]\n\n",
-    ];
+    const frames = [...parts.map(ev), ev({ type: "text-delta", id: "t", delta: "ok" }), ev({ type: "finish" }), "data: [DONE]\n\n"];
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: { method?: string }) => {
       if (init?.method !== "POST") return { ok: true, status: 200, json: async () => ({ board: { version: 1 } }) };
       let i = 0;
@@ -126,6 +126,38 @@ describe("the step lines in the panel's language", () => {
     ["hi", ["क्वेरी चलाई", "चार्ट जोड़ें: “Visits”", "लेआउट सहेजा", "अन्य चरण"]],
   ])("%s", async (locale, want) => {
     expect(await steps(locale)).toEqual(want);
+  });
+
+  // The model reads the full technical message; the person sees one short line in the panel's language.
+  const FAILED: unknown[] = [
+    { type: "tool-input-available", toolCallId: "c1", toolName: "query", input: {} },
+    { type: "tool-output-available", toolCallId: "c1", output: { ok: false, error: "A ratio comes first: it divides the two measures at the query's own grain, before any step over time", errorKind: "compute" } },
+    { type: "tool-input-available", toolCallId: "c2", toolName: "query", input: {} },
+    { type: "tool-output-available", toolCallId: "c2", output: { ok: false, applied: false, error: "The data source is unreachable (Superset is unreachable). The data could not be read; try again shortly.", errorKind: "unreachable" } },
+    { type: "tool-input-available", toolCallId: "c3", toolName: "query", input: {} },
+    { type: "tool-output-available", toolCallId: "c3", output: { ok: false, error: '"visitz" is not a measure in this pack' } },
+    { type: "tool-input-available", toolCallId: "c4", toolName: "query", input: {} },
+    { type: "tool-output-error", toolCallId: "c4", errorText: "Invalid input for tool query: Type validation failed" },
+  ];
+
+  it("a failed step says why in French, in a few words, never the technical message", async () => {
+    const lines = await steps("fr", FAILED);
+    expect(lines).toEqual([
+      "Requête exécutée (Ce calcul ne peut pas se faire en une seule requête ; je le fais en plusieurs.)",
+      "Requête exécutée (La source de données n'a pas répondu ; nouvel essai…)",
+      "Requête exécutée (Ce n'est pas possible tel quel ; j'essaie autrement.)",
+      "Requête exécutée (Ce n'est pas possible tel quel ; j'essaie autrement.)",
+    ]);
+    expect(lines.join(" ")).not.toMatch(/ratio|unreachable|measure|Invalid/);
+  });
+
+  it.each([
+    ["en", "The data source didn't answer; trying again…"],
+    ["pt_BR", "A fonte de dados não respondeu; nova tentativa…"],
+    ["hi", "डेटा स्रोत ने जवाब नहीं दिया; फिर से कोशिश कर रहे हैं…"],
+  ])("a source that did not answer, in %s", async (locale, want) => {
+    const lines = await steps(locale, FAILED.slice(2, 4));
+    expect(lines[0]).toContain(`(${want})`);
   });
 });
 

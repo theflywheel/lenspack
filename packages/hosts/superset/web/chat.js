@@ -302,6 +302,44 @@
     },
   };
 
+  // What a step that failed says beside its line, by the tool result's errorKind. The model reads the full technical
+  // message and the audit log keeps it; the person sees one short line in their language. refused is also the line
+  // for a refusal of any other kind (an edit the board would not take).
+  const STEP_ERR = {
+    en: {
+      refused: "This can't be done as asked; trying another way.",
+      compute: "This calculation can't be done in one query; doing it in several.",
+      unreachable: "The data source didn't answer; trying again…",
+      timeout: "The data source took too long to answer.",
+      failed: "The data source returned an error.",
+    },
+    fr: {
+      refused: "Ce n'est pas possible tel quel ; j'essaie autrement.",
+      compute: "Ce calcul ne peut pas se faire en une seule requête ; je le fais en plusieurs.",
+      unreachable: "La source de données n'a pas répondu ; nouvel essai…",
+      timeout: "La source de données a mis trop de temps à répondre.",
+      failed: "La source de données a renvoyé une erreur.",
+    },
+    hi: {
+      refused: "जैसा पूछा गया वैसा नहीं हो सकता; दूसरा तरीका आज़मा रहे हैं।",
+      compute: "यह गणना एक ही क्वेरी में नहीं हो सकती; इसे कई हिस्सों में कर रहे हैं।",
+      unreachable: "डेटा स्रोत ने जवाब नहीं दिया; फिर से कोशिश कर रहे हैं…",
+      timeout: "डेटा स्रोत ने जवाब देने में बहुत देर लगाई।",
+      failed: "डेटा स्रोत ने एक त्रुटि लौटाई।",
+    },
+    pt: {
+      refused: "Não é possível tal como foi pedido; vou tentar de outra forma.",
+      compute: "Este cálculo não pode ser feito numa só consulta; vou fazê-lo em várias.",
+      unreachable: "A fonte de dados não respondeu; nova tentativa…",
+      timeout: "A fonte de dados demorou muito a responder.",
+      failed: "A fonte de dados devolveu um erro.",
+    },
+  };
+  const stepError = (kind, lang) => {
+    const words = STEP_ERR[lang] || STEP_ERR.en;
+    return words[kind] || words.refused;
+  };
+
   function el(tag, cls, text) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -1522,7 +1560,8 @@
                   const o = ev.output || {};
                   const bad = o.applied === false || o.ok === false || o.error;
                   s.className = `lpc-step ${bad ? "bad" : "ok"}`;
-                  if (bad && o.error) s.textContent += ` (${String(o.error).slice(0, 140)})`;
+                  // A short line in the panel's language, never the technical message the model reads.
+                  if (bad && (o.error || o.errorKind)) s.textContent += ` (${stepError(o.errorKind, uiLang())})`;
                   if (!bad) saving = checkSaved();
                   break;
                 }
@@ -1530,7 +1569,7 @@
                   const s = calls[ev.toolCallId];
                   if (s) {
                     s.className = "lpc-step bad";
-                    s.textContent += ` (${String(ev.errorText || "").slice(0, 140)})`;
+                    s.textContent += ` (${stepError("refused", uiLang())})`;
                   }
                   break;
                 }

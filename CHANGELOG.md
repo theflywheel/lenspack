@@ -9,6 +9,26 @@ brought it.
 
 ## Not yet released
 
+### 11 December 2026
+
+- **A rate and the numbers behind it, in one query.** A computed question may now list further `measures`. A ratio
+  whose divisor is also listed is just the ratio, and the answer gives both figures it divided. Other further measures
+  get the same steps over time, each on its own days and under the same rules, or a plain figure when the only step
+  is a ratio. A further measure the steps cannot take is refused with what to ask instead. A widget still draws one
+  computed measure, and its refusal says how to split it. See
+  [Several measures in one question](docs/features/compute.md#several-measures-in-one-question). Nothing to change to
+  upgrade.
+- **Failures in the person's language.** A failed step in the Superset chat panel shows a short line in the panel's
+  language (English, French, Hindi or Portuguese) instead of the technical message. The model still reads the full
+  message, and the turn's audit line keeps it word for word. A turn that ends on failures with no reply from the model
+  closes with one short line in the person's language. Tool results carry a new `errorKind` field. See
+  [What the model reads and what the person reads](docs/reference/errors.md#what-the-model-reads-and-what-the-person-reads).
+  Nothing to change to upgrade.
+- **One automatic retry when Superset can't be reached.** A query that fails because Superset could not be reached
+  for a moment (no connection, or a 502, 503 or 504) is sent once more after half a second. Timeouts and Superset's own
+  errors are not retried. See [When the data source fails](docs/reference/errors.md#when-the-data-source-fails).
+  Nothing to change to upgrade.
+
 ### 10 December 2026
 
 - **Docs: the model's tools.** [The model's tools](docs/reference/tools.md) lists every tool the chat model can call,

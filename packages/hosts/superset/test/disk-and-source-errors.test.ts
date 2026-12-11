@@ -2,11 +2,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { scrubAddresses } from "@lenspack/engine";
+import { run, scrubAddresses } from "@lenspack/engine";
 import { SettingsSaveError, diskProblem, features, settingsStore } from "@lenspack/serve";
 import { describe, expect, it } from "vitest";
 
 import { SupersetError } from "../src/client";
+import { supersetConnector } from "../src/connector";
+import { type SupersetDataset, packFromDatasets } from "../src/index";
 import { sourceError } from "../src/source-errors";
 import { savedStates } from "../src/store";
 
@@ -103,5 +105,71 @@ describe("what the model hears when a query fails", () => {
     expect(sourceError(driver("Unknown column 'wardz'"), (l) => plain.push(l)).message).toMatch(/Unknown column 'wardz'$/);
     expect(plain).toHaveLength(0);
     expect(scrubAddresses("ran at 10:05, host=db-proxy port=8123")).toBe("ran at 10:05, host=[address] port=[port]");
+  });
+
+  it("each failure carries its kind, and whether asking again may help", () => {
+    const fetchFailed = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+    expect(sourceError(fetchFailed)).toMatchObject({ kind: "unreachable", transient: true });
+    expect(sourceError(new SupersetError(503, "Superset POST /api/v1/chart/data → 503: Service Unavailable"))).toMatchObject({ kind: "unreachable", transient: true });
+    expect(sourceError(driver("Code: 159. DB::Exception: Timeout exceeded: elapsed 30.1 seconds"))).toMatchObject({ kind: "timeout", transient: false });
+    expect(sourceError(driver("Code: 516. DB::Exception: default: Authentication failed"))).toMatchObject({ kind: "failed", transient: false });
+    expect(sourceError(driver("Unknown column 'wardz'"))).toMatchObject({ kind: "failed", transient: false });
+  });
+});
+
+describe("a moment's loss of Superset", () => {
+  const visits: SupersetDataset = {
+    id: 5,
+    table_name: "visits",
+    main_dttm_col: "visited_at",
+    columns: [
+      { column_name: "visited_at", is_dttm: true, type: "TIMESTAMP" },
+      { column_name: "ward", groupby: true, type: "TEXT" },
+    ],
+    metrics: [{ metric_name: "visit_count", expression: "COUNT(*)" }],
+  };
+  const { pack, binding } = packFromDatasets([visits], { pack: "s" });
+  const value = { kind: "value" as const, measure: "visit_count" };
+
+  /** A client whose answers to chart-data are, in turn, the errors given; after them, 7 visits. */
+  function flaky(...errors: unknown[]) {
+    let calls = 0;
+    const client = {
+      post: async (_p: string, body: { queries: unknown[] }) => {
+        const e = errors[calls++];
+        if (e) throw e;
+        return { result: body.queries.map(() => ({ data: [{ visit_count: 7, __n: 7 }] })) };
+      },
+    };
+    const logged: string[] = [];
+    const waits: number[] = [];
+    const connector = supersetConnector(client as never, binding, { log: (l) => logged.push(l), sleep: async (ms) => void waits.push(ms) });
+    return { connector, calls: () => calls, logged, waits };
+  }
+  const unreachable = () => Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+
+  it("a read that could not reach Superset is sent once more, after a short wait, and answers", async () => {
+    const f = flaky(unreachable());
+    const data = await run(value, { pack, connector: f.connector });
+    expect(data.error).toBeUndefined();
+    expect(data.rows[0]?.value).toBe(7);
+    expect(f.calls()).toBe(2);
+    expect(f.waits).toEqual([500]);
+    expect(f.logged.some((l) => /Trying once more/.test(l))).toBe(true);
+  });
+
+  it("only once: a second failure is handed on, in words without addresses", async () => {
+    const f = flaky(unreachable(), new SupersetError(502, "Superset POST /api/v1/chart/data → 502: Bad Gateway"));
+    await expect(run(value, { pack, connector: f.connector })).rejects.toThrow("The data source is unreachable (Superset is unavailable). The data could not be read; try again shortly.");
+    expect(f.calls()).toBe(2);
+  });
+
+  it("a timeout or Superset's own error is not sent again", async () => {
+    const slow = flaky(new SupersetError(400, "Superset POST /api/v1/chart/data → 400: Code: 159. DB::Exception: Timeout exceeded: elapsed 30.1 seconds"));
+    await expect(run(value, { pack, connector: slow.connector })).rejects.toThrow(/did not answer in time/);
+    expect(slow.calls()).toBe(1);
+    const wrong = flaky(new SupersetError(400, "Superset POST /api/v1/chart/data → 400: Unknown column 'wardz'"));
+    await expect(run(value, { pack, connector: wrong.connector })).rejects.toThrow(/Unknown column/);
+    expect(wrong.calls()).toBe(1);
   });
 });

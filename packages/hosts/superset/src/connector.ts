@@ -1,4 +1,4 @@
-import { type BoundPlan, type Capabilities, type Connector, type ExecuteOptions, type Plan, type Row, type SourceStatement, shapeBound, zonedSeriesWarnings } from "@lenspack/engine";
+import { type BoundPlan, type Capabilities, type Connector, type ExecuteOptions, type Plan, type Row, SourceError, type SourceStatement, shapeBound, zonedSeriesWarnings } from "@lenspack/engine";
 import type { Pack } from "@lenspack/pack";
 
 import type { Binding } from "./catalogue";
@@ -74,11 +74,22 @@ async function reportSql(client: SupersetClient, body: Record<string, unknown>, 
   });
 }
 
+/** How long to wait before asking Superset once more after it could not be reached. */
+const RETRY_DELAY_MS = 500;
+
 /**
  * `capabilities` narrows what the connector offers at the moment (a deployment's off switches), read on every check.
  * `log` gets a failed query's raw error; the error handed on names no hosts or ports (see source-errors).
+ * A read that fails because Superset could not be reached for a moment (no connection, a 502 to 504) is sent once
+ * more after `retryDelayMs`; a timeout, a refused sign-in or Superset's own error is handed on at once.
  */
-export function supersetConnector(client: SupersetClient, binding: Binding, opts: { capabilities?: () => Partial<Capabilities>; log?: (line: string) => void } = {}): Connector {
+export function supersetConnector(
+  client: SupersetClient,
+  binding: Binding,
+  opts: { capabilities?: () => Partial<Capabilities>; log?: (line: string) => void; retryDelayMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+): Connector {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const delay = opts.retryDelayMs ?? RETRY_DELAY_MS;
   return {
     kind: "superset",
     get capabilities(): Capabilities {
@@ -95,8 +106,16 @@ export function supersetConnector(client: SupersetClient, binding: Binding, opts
       const q = bound.query;
       const body = { datasource: { id: datasetId, type: "table" }, force: false, queries, result_format: "json", result_type: "full" };
       // Superset's chart-data API takes no timeout of its own: this is how long Lenspack waits (the database user's limit stops the query).
-      const res = await (o?.timeoutMs ? client.post<{ result: ChartResult[] }>("/api/v1/chart/data", body, { timeoutMs: o.timeoutMs }) : client.post<{ result: ChartResult[] }>("/api/v1/chart/data", body)).catch((e: unknown) => {
-        throw sourceError(e, opts.log);
+      const ask = () =>
+        (o?.timeoutMs ? client.post<{ result: ChartResult[] }>("/api/v1/chart/data", body, { timeoutMs: o.timeoutMs }) : client.post<{ result: ChartResult[] }>("/api/v1/chart/data", body)).catch((e: unknown) => {
+          throw sourceError(e, opts.log);
+        });
+      // Reading changes nothing, so a moment's loss of Superset is tried once more before the model hears of it.
+      const res = await ask().catch(async (e: unknown) => {
+        if (!(e instanceof SourceError && e.transient)) throw e;
+        opts.log?.(`query: ${e.message} Trying once more in ${delay} ms.`);
+        await sleep(delay);
+        return ask();
       });
       // Only when asked (a chat answer's explanation): the SQL Superset compiled and ran, from this same answer.
       if (o?.ran) await reportSql(client, body, queries, res.result, o.ran);
