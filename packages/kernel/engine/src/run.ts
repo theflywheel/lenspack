@@ -573,7 +573,10 @@ export async function* exportPages(query: Query, given: RunOptions, limits: Expo
   }
 }
 
-/** The query behind a dimension's values: its groups by a count, largest first, optionally those containing q. */
+/**
+ * The query behind a dimension's values: its groups by a count, largest first, optionally those containing q (any
+ * case). At most 500, the most groups a breakdown may ask for.
+ */
 export function valuesQuery(dimension: string, pack: Pack, limit = 50, q = "", hidden?: ReadonlySet<string>): Query | null {
   const dim = pack.dimensions.find((d) => d.key === dimension);
   // A count the caller may use: a hidden one would refuse a dimension they may see.
@@ -583,7 +586,7 @@ export function valuesQuery(dimension: string, pack: Pack, limit = 50, q = "", h
     counts.find((m) => m.entity === dim?.entity) ??
     counts[0];
   if (!measure) return null;
-  return { kind: "breakdown", dimension, measure: measure.key, limit: Math.min(50, limit), sort: "desc", ...(q ? { filters: [{ dimension, op: "contains" as const, value: q }] } : {}) };
+  return { kind: "breakdown", dimension, measure: measure.key, limit: Math.min(500, limit), sort: "desc", ...(q ? { filters: [{ dimension, op: "contains" as const, value: q }] } : {}) };
 }
 
 /** Distinct values of a dimension, for filter controls. */

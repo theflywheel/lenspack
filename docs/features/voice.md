@@ -18,6 +18,13 @@ has no mic yet; a client of your own can use the route directly (see [below](#th
 
 Browsers allow the mic only on https pages or on localhost.
 
+## Misheard names
+
+Speech-to-text often gets place names wrong: it writes what a name sounds like, not how the data spells it. When
+the model looks a name up and nothing matches as written, Lenspack offers the values that are close in spelling or
+sound, and the model asks "Did you mean …?" instead of saying the place doesn't exist. See
+[Finding a value by name](../reference/tools.md#finding-a-value-by-name).
+
 ## Where the audio goes
 
 The clip goes to Lenspack (`POST /api/_stt`), which sends it to an OpenAI-style transcription endpoint (OpenRouter
