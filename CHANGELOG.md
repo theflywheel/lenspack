@@ -18,6 +18,7 @@ brought it.
   still answers with no rows; its suggestion now uses the same matching and says when a value is only close. The
   search only runs over values the person may already list. See
   [Finding a value by name](docs/reference/tools.md#finding-a-value-by-name). Nothing to change to upgrade.
+  ([#162](https://github.com/theflywheel/lenspack/pull/162))
 
 ### 10 December 2026
 
