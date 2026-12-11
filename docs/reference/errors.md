@@ -26,6 +26,10 @@ carries:
 
 A suggestion only ever names a key the person may see, so a refusal never reveals a hidden key.
 
+Values are different: a filter value the data doesn't have is not a refusal. The query answers with no rows, and the
+value the data has is suggested by spelling and by sound, from the values the person may list. See
+[Finding a value by name](tools.md#finding-a-value-by-name).
+
 ## Every code
 
 | code | means | what to do |

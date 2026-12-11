@@ -28,6 +28,14 @@ brought it.
   for a moment (no connection, or a 502, 503 or 504) is sent once more after half a second. Timeouts and Superset's own
   errors are not retried. See [When the data source fails](docs/reference/errors.md#when-the-data-source-fails).
   Nothing to change to upgrade.
+- **Names found when misspelt or misheard.** `list_values` now finds a value whatever its accents, case, punctuation
+  or spacing ("sainte marie" finds "Clinique Sainte-Marie"). When nothing matches, it returns the values closest in
+  spelling or sound as `closeMatches`, marked as not exact, so the model asks "Did you mean …?" instead of saying a
+  place doesn't exist ("Cabacorro" finds "Poste de Santé Kabakoro"). A query whose filter value matches nothing
+  still answers with no rows; its suggestion now uses the same matching and says when a value is only close. The
+  search only runs over values the person may already list. See
+  [Finding a value by name](docs/reference/tools.md#finding-a-value-by-name). Nothing to change to upgrade.
+  ([#162](https://github.com/theflywheel/lenspack/pull/162))
 
 ### 10 December 2026
 
