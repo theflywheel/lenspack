@@ -5,7 +5,7 @@ import { type ModelMessage, type ToolSet, type UIMessage, type UIMessageChunk, t
 
 import { type BoardConfig, type BoardOp, type BoardStore, type Catalogue, NOT_SHARED, type Ownership, type Query, type Sharing, type PersonalPort, type WriteCheck, RefusedWrite, applyOps, guardedStore, boardConfigSchema, changesSince, describeChanges, emptyBoard, opSchema, querySchema, recentRemovals, stagedStore, summarise } from "@lenspack/core";
 import { type Connector, type Ctx, type Notice, ResolveError, budgetedConnector, checkOps, dimensionValues, emptyQueryMeter, explain, meteredConnector, resolveBoard, widgetPage, widgetQuery } from "@lenspack/engine";
-import { type AnswerCard, type Asker, type DataCall, type ProposalStore, type Reuse, type ReuseBase, type ReuseTurn, type TurnDefinitions, type Telemetry, type TurnCapture, type TurnGate, type TurnLog, type TurnResult, type TabPort, answerCard, boardTools, clarifyOf, clarifyTool, definitionsKey, earlierRepliesText, localTurnGate, looksLikeEdit, memoryTurnLog, messageLanguage, queriedLines, quickReplyOf, selectionsFrom, tabsText, toVercelAI, unconnectedText, turnKeyOf, viewFrom, widgetChanges } from "@lenspack/agent";
+import { type AnswerCard, type Asker, type DataCall, type ProposalStore, type Reuse, type ReuseBase, type ReuseTurn, type TurnDefinitions, type Telemetry, type TurnCapture, type TurnGate, type TurnLog, type TurnResult, type TabPort, answerCard, boardTools, clarifyOf, clarifyTool, definitionsKey, earlierRepliesText, failedTurnLine, failureKinds, localTurnGate, looksLikeEdit, memoryTurnLog, messageLanguage, queriedLines, quickReplyOf, selectionsFrom, tabsText, toVercelAI, unconnectedText, turnKeyOf, viewFrom, widgetChanges } from "@lenspack/agent";
 import { NOT_TURNED_ON_MESSAGE, type Principal, accessNote, adminRights, answerView, boardRights, decide, limitLanguage, limitMessage, mayUse, offeredModels, otherTenant, principalOf, sameUser, sharingShown, shownConfig, showsStatement, viewerSelections } from "@lenspack/policy";
 import { type Pack, catalogueFrom } from "@lenspack/pack";
 
@@ -1250,7 +1250,10 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
               // The provider's own safety check declined the turn, or the model stopped on refusals
               // without editing: say so, rather than end it in silence.
               else if (finish === "content-filter") answer = `${builder.name} declined to answer this request.`;
-              else if (refused.length) answer = `I could not do that with the "${h.pack.pack}" pack. Refused: ${[...new Set(refused)].join("; ")}`;
+              // Every try was refused or failed: one short line in the person's language. The refusals themselves
+              // stay word for word in the turn's record (turn.refusals, the audit line); the model has read them.
+              else if (refused.length)
+                answer = failedTurnLine(failureKinds(steps as never), h.pack.pack, picked !== "auto" ? picked : null, latest, body.uiLanguage, language?.board, req.headers["accept-language"]);
               if (answer && !fixing) (held ? held.say(`reply-${randomUUID()}`, answer) : say(answer));
             }
             if (!fixing) turn.answer = answer.slice(0, 2000);

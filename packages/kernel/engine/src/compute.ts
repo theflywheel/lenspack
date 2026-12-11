@@ -1,4 +1,4 @@
-import { type ComputeStep, type Grain, type MeasureNature as Nature, type MeasuredQuery, type Query, computeGrain, computeProblem, grainWords, overTime } from "@lenspack/core";
+import { type ComputeStep, type Grain, type MeasureNature as Nature, type MeasuredQuery, type Query, computeGrain, computeProblem, computedParts, furtherMeasureWords, grainWords, overTime } from "@lenspack/core";
 import { type Pack, natureOf } from "@lenspack/pack";
 
 import { bucketZone, localWallClock } from "./calendar";
@@ -23,7 +23,14 @@ export function computeRefusal(query: Query, pack: Pack): ResolveError | null {
   if (!("compute" in query) || !query.compute) return null;
   const format = pack.measures.find((m) => m.key === query.measure)?.format;
   const problem = computeProblem(query, { format: format ?? "number", nature: natureOf(pack, query.measure) });
-  return problem ? new ResolveError("NOT_SUPPORTED", problem.error, query.measure, problem.hint) : null;
+  if (problem) return new ResolveError("NOT_SUPPORTED", problem.error, query.measure, problem.hint);
+  // Each further measure that takes the steps over time is held to the same rules, on its own nature.
+  if (!query.measures?.length) return null;
+  for (const s of computedParts(query as MeasuredQuery).stepped) {
+    const refused = computeRefusal(s.query, pack);
+    if (refused) return new ResolveError("NOT_SUPPORTED", furtherMeasureWords(s.key, refused.message), s.key, refused.nearest);
+  }
+  return null;
 }
 
 type Breakdown = Extract<Query, { kind: "breakdown" }>;

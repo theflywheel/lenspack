@@ -129,6 +129,10 @@ type Step =
 A series has its own grain; a breakdown or a value with a step over time names one in `compute.grain`. What each
 step does with zeros and empty buckets is in [The compute step](../features/compute.md).
 
+A computed query may list further `measures`. The steps apply to `measure`, and the other figures come back in each
+row's `values`: see [Several measures in one question](../features/compute.md#several-measures-in-one-question). A
+widget's computed query has no further measures.
+
 ## What the compiler adds
 
 Every query also gets, without asking: the entity's own `filter` and `where`, the tenant when an entity declares
