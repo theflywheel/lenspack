@@ -17,6 +17,8 @@ chart is kept as Superset's.
 
 Hints come from Superset's descriptions. Keep numeric columns that are only measured (amounts, counts) not
 groupable in Superset: a groupable numeric column becomes a dimension, which confuses the chat about what to add up.
+When a numeric column added in Superset becomes a dimension, the next build says so in a warning (see
+[Warnings about the data](pack-runtime.md#warnings-about-the-data)).
 
 To use a dataset as it is, without editing it in Superset, see
 [Setting it all up in `superset.yaml`](#setting-it-all-up-in-supersetyaml).
@@ -186,7 +188,9 @@ What it gives:
 
 A change to `superset.yaml` takes effect when Lenspack restarts. While it runs, admins can change the overlay's
 description, instructions, labels, hints, measures, example questions, `notDimensions` and hierarchies, and add
-exclusions. That needs no restart: see [Changing the pack while it runs](pack-runtime.md).
+exclusions. That needs no restart: see [Changing the pack while it runs](pack-runtime.md). A column added to a dataset
+in Superset is used once the pack is reloaded, also with no restart: see
+[Reloading the datasets](pack-runtime.md#reloading-the-datasets).
 
 ## Numbers, from Superset
 

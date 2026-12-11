@@ -12,7 +12,7 @@ import { StartupConfigError, transient } from "./startup";
 
 export type SupersetColumn = { column_name: string; verbose_name?: string | null; description?: string | null; type?: string | null; is_dttm?: boolean; groupby?: boolean; filterable?: boolean; expression?: string | null };
 export type SupersetMetric = { metric_name: string; verbose_name?: string | null; description?: string | null; expression: string; d3format?: string | null; warning_text?: string | null };
-export type SupersetDataset = { id: number; table_name: string; schema?: string | null; description?: string | null; main_dttm_col?: string | null; columns: SupersetColumn[]; metrics: SupersetMetric[]; database?: { id: number; database_name?: string } };
+export type SupersetDataset = { id: number; table_name: string; schema?: string | null; description?: string | null; main_dttm_col?: string | null; columns: SupersetColumn[]; metrics: SupersetMetric[]; database?: { id: number; database_name?: string }; /** When Superset last saved the dataset (its own clock, no time zone): drift is said against it. */ changed_on?: string | null };
 
 /** Words in one language, or by language: `Nets handed out` or `{ en: Nets handed out, fr: Moustiquaires remises }`. */
 export type Words = string | Record<string, string>;

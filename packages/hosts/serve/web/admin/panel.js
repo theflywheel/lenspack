@@ -273,6 +273,8 @@
     pkVersions: "Versions", pkV: "Version", pkWhen: "When", pkBy: "By", pkWhat: "What changed", pkRevert: "Go back to this", pkRevertQ: "Go back to version {0}? It becomes a new version.", pkDiff: "Changes", pkCurrent: "in force",
     pkExport: "Export as YAML", pkExportLede: "The whole overlay as it runs, to paste as overlay: in superset.yaml. Once it is there, reset the changes here.", pkNoVersions: "No changes yet: the deploy config alone decides.", pkV0: "the deploy config alone",
     pkWas: "Before", pkIs: "After", pkNotHere: "This host does not let the pack change while it runs.",
+    pkBuilt: "Built from Superset's datasets {0}.", pkReload: "Reload from Superset", pkReloaded: "Reloaded from Superset's datasets; version {0} kept.",
+    pkDrift: "Superset's datasets changed after this pack was built ({0}). The pack doesn't use the change until you reload it.",
     changedElsewhere: "Changed elsewhere by {0}, reloaded. Make your change again on what is shown now.", changedElsewhereNobody: "Changed elsewhere, reloaded. Make your change again on what is shown now.",
     pkDraft: "Your text, not saved: copy what you still want into the box above.",
     refreshed: "Changed elsewhere by {0}; this page now shows it.", staleNotice: "Changed elsewhere by {0} while you were editing here.", staleReload: "Reload", someone: "someone",
@@ -290,6 +292,8 @@
     pkVersions: "Versions", pkV: "Version", pkWhen: "Quand", pkBy: "Par", pkWhat: "Ce qui a changé", pkRevert: "Revenir à celle-ci", pkRevertQ: "Revenir à la version {0} ? Elle devient une nouvelle version.", pkDiff: "Changements", pkCurrent: "en vigueur",
     pkExport: "Exporter en YAML", pkExportLede: "Tout l'overlay tel qu'il tourne, à coller sous overlay: dans superset.yaml. Une fois fait, réinitialisez les changements ici.", pkNoVersions: "Aucun changement : la configuration seule décide.", pkV0: "la configuration seule",
     pkWas: "Avant", pkIs: "Après", pkNotHere: "Cet hôte ne permet pas de changer le pack pendant qu'il tourne.",
+    pkBuilt: "Construit à partir des jeux de données de Superset {0}.", pkReload: "Recharger depuis Superset", pkReloaded: "Rechargé depuis les jeux de données de Superset ; version {0} gardée.",
+    pkDrift: "Les jeux de données de Superset ont changé après la construction de ce pack ({0}). Le pack n'utilise le changement qu'une fois rechargé.",
     changedElsewhere: "Modifié ailleurs par {0}, rechargé. Refaites votre changement sur ce qui est affiché maintenant.", changedElsewhereNobody: "Modifié ailleurs, rechargé. Refaites votre changement sur ce qui est affiché maintenant.",
     pkDraft: "Votre texte, non enregistré : copiez ce que vous voulez garder dans la zone ci-dessus.",
     refreshed: "Modifié ailleurs par {0} ; cette page l'affiche maintenant.", staleNotice: "Modifié ailleurs par {0} pendant que vous modifiiez ici.", staleReload: "Recharger", someone: "quelqu'un",
@@ -1828,6 +1832,19 @@
         await render();
       } finally { if (b.isConnected) b.disabled = false; }
     };
+    // Superset's datasets read again and the pack built again, the layer unchanged: no new version (POST …/settings/pack/reload).
+    const reload = async (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true;
+      try {
+        const r = await packApi("/reload", { body: {} });
+        if (r.changedElsewhere) return packConflict(r);
+        if (!r.ok) { toast((r.data.problems || []).join("; ") || r.data.error || `HTTP ${r.status}`, true); return; }
+        toast(t("pkReloaded", r.data.version));
+        await render();
+      } finally { if (b.isConnected) b.disabled = false; }
+    };
+    const drifted = p.drift && p.drift.datasets && p.drift.datasets.length ? p.drift.datasets.map((d) => `${d.table} (${d.id})`).join(", ") : null;
     const head = p.version
       ? t("pkVersion", p.version, byOf({ by: p.changedBy || "" }), when(p.changedAt))
       : t("pkConfigOnly");
@@ -1878,9 +1895,12 @@
       card(t("pkNow"), null,
         h("div", { class: "spread" }, h("b", {}, head), h("span", { class: "mute" }, t("pkCounts", nf(p.pack.datasets), nf(p.pack.dimensions), nf(p.pack.measures)))),
         p.notApplied ? h("div", { class: "bad-line" }, t("pkNotApplied", p.notApplied.version, p.notApplied.why)) : null,
+        drifted ? h("div", { class: "warn-line" }, t("pkDrift", drifted)) : null,
+        h("div", { class: "spread", style: "margin-top:8px" }, h("span", { class: "mute" }, p.builtAt ? t("pkBuilt", when(p.builtAt)) : ""), h("button", { class: drifted ? "btn sm" : "btn sm quiet", type: "button", onclick: reload }, t("pkReload"))),
         h("div", { style: "margin-top:12px" }, parts),
         Object.keys(p.layer || {}).length || p.notApplied ? h("div", { class: "actions" }, h("button", { class: "btn sm danger", type: "button", onclick: post("/reset", {}, t("pkResetAllQ")) }, t("pkResetAll"))) : null,
-        p.warnings && p.warnings.length ? h("details", { class: "note" }, h("summary", {}, t("pkWarnings")), h("ul", {}, p.warnings.map((x) => h("li", {}, x)))) : null),
+        // Open when a warning is about the data itself: a scope that keeps no rows, a numeric column made a dimension, a change in Superset.
+        p.warnings && p.warnings.length ? h("details", { class: "note", ...(p.warnings.some((x) => /keeps? 0 of|became a dimension|changed after the pack was built|could not check whether the scope/.test(x)) ? { open: true } : {}) }, h("summary", {}, t("pkWarnings")), h("ul", {}, p.warnings.map((x) => h("li", {}, x)))) : null),
       edit,
       card(t("pkVersions"), null, versionRows),
       card(t("pkExport"), t("pkExportLede"), h("div", { class: "actions" }, h("a", { class: "btn quiet", href: exportHref() }, t("pkExport")))),

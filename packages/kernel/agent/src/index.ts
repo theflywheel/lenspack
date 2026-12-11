@@ -17,3 +17,4 @@ export * from "./tabs";
 export * from "./turns";
 export * from "./earlier";
 export * from "./failures";
+export * from "./scope";

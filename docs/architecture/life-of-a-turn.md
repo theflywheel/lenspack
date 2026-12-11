@@ -68,7 +68,9 @@ inside the loop takes the path in [The life of a query](life-of-a-query.md).
 5. **The queue.** At most a set number of model turns run at once; the rest wait their turn and are told their
    place. A change to a board waits for any change already running on it. See [Busy hours](../features/busy-hours.md).
 6. **The prompt.** The system prompt is built in parts. The stable part comes first: the pack's catalogue, examples
-   and rules, and the admins' definitions. A model provider that caches prompts reads this part from its cache. The
+   and rules, and the admins' definitions. When the deployment pins every answer to a row scope, the stable part also
+   says what every figure covers, and that a figure of 0, or one that differs from the dashboard, is explained by that
+   scope (the agent package's `scope.ts`). A model provider that caches prompts reads this part from its cache. The
    part that changes most comes last:
    - the current board;
    - what the person changed by hand since the last turn;

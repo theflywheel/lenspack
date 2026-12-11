@@ -5,6 +5,11 @@
 // it, and a change that adds a problem is refused with nothing changed. A change that passes is saved as a version,
 // then the new pack is handed to the server (swap), which uses it from the next request on; turns already running
 // finish on the pack they began with.
+//
+// The pack also remembers the dataset columns it was built from, so it can say when Superset's datasets changed since
+// (drift), which numeric columns a build made dimensions, and whether the scope keeps any rows (pack-checks.ts). A
+// reload builds the pack again from Superset's datasets with the layer unchanged, checked like a change, with no new
+// version.
 
 import { type Capabilities, check } from "@lenspack/engine";
 import { type Pack, PackError } from "@lenspack/pack";
@@ -15,6 +20,7 @@ import YAML from "yaml";
 
 import { type Binding, type Overlay, type SupersetDataset, packFromDatasets, packScope } from "./catalogue";
 import { timeZoneWarnings } from "./connector";
+import { type DatasetDrift, type DatasetShape, datasetDrift, driftWarnings, driftWords, newNumericDimensions, shapesOf } from "./pack-checks";
 
 /** The pack in force, with what it was built from. */
 export type LivePack = {
@@ -33,6 +39,22 @@ export type LivePack = {
   layer: PackLayer;
   /** Set when the saved layer could not be built at start, so the deploy config alone is in force. */
   notApplied?: { version: number; why: string };
+  /** When this pack was built from Superset's datasets (ISO time): at start, a change, a narrowing or a reload. */
+  builtAt: string;
+  /** Numeric columns new since the build before that this build made dimensions (newNumericDimensions). */
+  newDimensions: string[];
+  /** The scope's row check against the data (PackRuntimeOptions.verify): empty until it has run. */
+  scopeRows: string[];
+};
+
+/** The last look at Superset's datasets for changes since the pack in force was built. */
+export type DriftCheck = {
+  checkedAt: string;
+  datasets: DatasetDrift[];
+  /** What a reload would make dimensions of (newNumericDimensions over the datasets as they are now). */
+  newDimensions: string[];
+  /** Set when Superset's datasets could not be read: the datasets are the last ones seen. */
+  error?: string;
 };
 
 export type BuiltPack = Pick<LivePack, "pack" | "packYaml" | "binding" | "warnings" | "scopeWarnings"> & {
@@ -146,6 +168,13 @@ export type PackRuntimeOptions = {
   /** The new pack is in force: the host hands it to everything that uses the pack. */
   swap: (live: LivePack) => void | Promise<void>;
   log: (line: string) => void;
+  /**
+   * Checks a built pack against the data, as warnings that never refuse a change (the scope keeps rows of each
+   * dataset: pack-checks.ts scopeRowsWarnings). Run on every validate, change, narrowing and reload, and by verifyLive.
+   */
+  verify?: (built: BuiltPack, scope: unknown) => Promise<string[]>;
+  /** The columns the last pack was built from, kept across restarts, so a start says which numeric columns are new dimensions. */
+  remembered?: { read: () => DatasetShape[] | null; write: (shapes: DatasetShape[]) => void };
 };
 
 /** What the routes need from the server at request time. */
@@ -159,7 +188,7 @@ export type PackRouteOptions = {
   adminName?: string;
 };
 
-type Checked = { ok: true; built: BuiltPack; datasets: SupersetDataset[]; changed: string[]; warnings: string[] } | { ok: false; status: number; problems: string[]; changed?: string[] };
+type Checked = { ok: true; built: BuiltPack; datasets: SupersetDataset[]; changed: string[]; warnings: string[]; newDimensions: string[]; scopeRows: string[] } | { ok: false; status: number; problems: string[]; changed?: string[] };
 
 export function packRuntime(o: PackRuntimeOptions) {
   const base = o.base;
@@ -176,26 +205,117 @@ export function packRuntime(o: PackRuntimeOptions) {
     if (!live) throw new Error("the pack is not built yet");
     return live;
   };
+  // The last look at Superset's datasets for changes since the pack in force was built (checkDrift).
+  let drift: DriftCheck | null = null;
+  let drifting: Promise<DriftCheck | null> | null = null;
+  /** The data checks (verify); a check that throws is a warning, never a failed change. */
+  const verified = async (built: BuiltPack, scope: unknown = opts().scope): Promise<string[]> => {
+    if (!o.verify) return [];
+    try {
+      return await o.verify(built, scope);
+    } catch (e) {
+      return [`could not check whether the scope keeps rows: ${e instanceof Error ? e.message : String(e)}`];
+    }
+  };
+  /** A built pack as the one in force, with when it was built and the numeric columns that are new dimensions since `was`. */
+  const made = (built: BuiltPack, datasets: SupersetDataset[], was: DatasetShape[] | null, rest: Pick<LivePack, "overlay" | "version" | "layer" | "notApplied">, scopeRows: string[] = []): LivePack => {
+    const { findings: _, ...kept } = built;
+    return { ...kept, datasets, overlay: rest.overlay, version: rest.version, layer: rest.layer, ...(rest.notApplied ? { notApplied: rest.notApplied } : {}), builtAt: new Date().toISOString(), newDimensions: was ? newNumericDimensions(was, datasets, built) : [], scopeRows };
+  };
+  /** Puts a pack in force: remembered for the next start, and the last look for drift dropped (it was about the pack before). */
+  const install = (l: LivePack) => {
+    live = l;
+    drift = null;
+    try {
+      o.remembered?.write(shapesOf(l.datasets));
+    } catch (e) {
+      o.log(`warning: the columns the pack was built from could not be kept for the next start: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return l;
+  };
 
   /** At start: the saved layer over the deploy config, as start-up builds any overlay; the config alone if it can't be built. */
   function start(datasets: SupersetDataset[]): LivePack {
     const saved = o.store.current();
+    // The columns the pack was built from before this start: numeric columns new since then that became dimensions are said.
+    let was: DatasetShape[] | null = null;
+    try {
+      was = o.remembered?.read() ?? null;
+    } catch {
+      /* unreadable: nothing to compare with, as on a first start */
+    }
     if (saved.version) {
       try {
         const overlay = applyPackLayer(base, saved.layer as PackLayer);
-        live = { ...buildPack(datasets, overlay, opts()), datasets, overlay, version: saved.version, layer: saved.layer as PackLayer };
+        install(made(buildPack(datasets, overlay, opts()), datasets, was, { overlay, version: saved.version, layer: saved.layer as PackLayer }));
         const v = o.store.get(saved.version);
         o.log(`pack: runtime changes in force, version ${saved.version}${v ? ` (${fieldList(Object.keys(saved.layer))}; by ${v.by} at ${v.at})` : ""}; the deploy config's overlay is the base`);
-        return live;
+        return now();
       } catch (e) {
         const why = e instanceof Error ? e.message : String(e);
         o.log(`warning: the pack's runtime changes (version ${saved.version}) no longer build against Superset's datasets (${why}); the deploy config's pack alone is in force until they are fixed, or reset, on the settings page`);
-        live = { ...buildPack(datasets, base, opts()), datasets, overlay: base, version: 0, layer: {}, notApplied: { version: saved.version, why } };
-        return live;
+        return install(made(buildPack(datasets, base, opts()), datasets, was, { overlay: base, version: 0, layer: {}, notApplied: { version: saved.version, why } }));
       }
     }
-    live = { ...buildPack(datasets, base, opts()), datasets, overlay: base, version: 0, layer: {} };
-    return live;
+    return install(made(buildPack(datasets, base, opts()), datasets, was, { overlay: base, version: 0, layer: {} }));
+  }
+
+  /** The data checks (verify) on the pack in force, kept with it: run once the host can send queries (after start). */
+  async function verifyLive(): Promise<string[]> {
+    const l = now();
+    const found = await verified({ ...l, findings: [] });
+    if (live === l) l.scopeRows = found;
+    return found;
+  }
+
+  /** Every warning about the pack in force: the build's, the scope's, new numeric dimensions, the data checks and drift. */
+  function warningsNow(): string[] {
+    const l = now();
+    return [...l.warnings, ...l.scopeWarnings, ...l.newDimensions, ...l.scopeRows, ...driftWarnings(drift?.datasets ?? []), ...(drift?.newDimensions ?? []).map((w) => `after a reload: ${w}`)];
+  }
+
+  /**
+   * Superset's datasets read again and compared with the columns the pack in force was built from (datasetDrift),
+   * with what a reload would make dimensions of. One look at a time; the result is kept for warningsNow.
+   */
+  function checkDrift(): Promise<DriftCheck | null> {
+    drifting ??= (async () => {
+      const l = now();
+      try {
+        const datasets = await o.fetch();
+        const was = shapesOf(l.datasets);
+        const found = datasetDrift(was, datasets);
+        let dims: string[] = [];
+        if (found.length)
+          try {
+            dims = newNumericDimensions(was, datasets, buildPack(datasets, l.overlay, opts()));
+          } catch {
+            /* the pack would not build on them: a reload says why */
+          }
+        if (live === l) drift = { checkedAt: new Date().toISOString(), datasets: found, newDimensions: dims };
+      } catch (e) {
+        if (live === l) drift = { checkedAt: new Date().toISOString(), datasets: drift?.datasets ?? [], newDimensions: drift?.newDimensions ?? [], error: e instanceof Error ? e.message : String(e) };
+      }
+      return drift;
+    })().finally(() => {
+      drifting = null;
+    });
+    return drifting;
+  }
+
+  /** The last look for drift, looked at again when older than `maxAgeMs` (default: always), waited for at most `waitMs`. */
+  async function freshDrift(maxAgeMs = 0, waitMs = 3000): Promise<DriftCheck | null> {
+    if (drift && Date.now() - Date.parse(drift.checkedAt) < maxAgeMs) return drift;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<DriftCheck | null>((r) => {
+      timer = setTimeout(() => r(drift), waitMs);
+      timer.unref?.();
+    });
+    try {
+      return await Promise.race([checkDrift(), late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** A layer checked against Superset's datasets now: the pack it gives, or why it can't be. Nothing changes. */
@@ -224,7 +344,11 @@ export function packRuntime(o: PackRuntimeOptions) {
     }
     const added = built.findings.filter((f) => !before.includes(f));
     if (added.length) return { ok: false, status: 400, problems: added, changed };
-    return { ok: true, built, datasets, changed, warnings: [...built.warnings, ...built.scopeWarnings] };
+    // Warnings only: numeric columns new since the pack in force was built that this pack makes dimensions, and the
+    // scope's rows in the data.
+    const newDimensions = newNumericDimensions(shapesOf(current.datasets), datasets, built);
+    const scopeRows = await verified(built);
+    return { ok: true, built, datasets, changed, warnings: [...built.warnings, ...built.scopeWarnings, ...newDimensions, ...scopeRows], newDimensions, scopeRows };
   }
 
   /** Checks, saves as a version and swaps; or refuses with nothing changed. */
@@ -241,10 +365,51 @@ export function packRuntime(o: PackRuntimeOptions) {
         meta.action === "revert" ? `back to version ${meta.reverts}${c.changed.length ? ` (${fieldList(c.changed)})` : ""}` : meta.action === "reset" ? (Object.keys(layer).length ? `${fieldList(c.changed)} back to the deploy config` : "everything back to the deploy config") : fieldList(c.changed);
       const version = o.store.append({ by: meta.by, action: meta.action, summary, changed: c.changed, layer: layer as Record<string, unknown>, ...(meta.why ? { why: meta.why } : {}), ...(meta.reverts !== undefined ? { reverts: meta.reverts } : {}) }, { ifVersion: meta.ifVersion });
       const overlay = applyPackLayer(base, layer);
-      live = { ...c.built, datasets: c.datasets, overlay, version: version.version, layer };
-      await o.swap(live);
-      o.log(`pack: version ${version.version} by ${meta.by}: ${summary}; ${plural(Object.keys(live.pack.entities).length, "dataset")}, ${plural(live.pack.dimensions.length, "dimension")}, ${plural(live.pack.measures.length, "measure")}`);
+      const l = install({ ...made(c.built, c.datasets, null, { overlay, version: version.version, layer }, c.scopeRows), newDimensions: c.newDimensions });
+      await o.swap(l);
+      o.log(`pack: version ${version.version} by ${meta.by}: ${summary}; ${plural(Object.keys(l.pack.entities).length, "dataset")}, ${plural(l.pack.dimensions.length, "dimension")}, ${plural(l.pack.measures.length, "measure")}`);
       return { ok: true, version, warnings: c.warnings };
+    });
+  }
+
+  /**
+   * The pack built again from Superset's datasets as they are now, with the layer in force unchanged: what a restart
+   * would do, without one. Checked as any change is: a reload that adds a problem (a measure's column removed in
+   * Superset, an example the new pack refuses) is refused with nothing changed. It makes no version: a version is a
+   * change to the layer, and the layer is the same (see docs/hosts/superset/pack-runtime.md#reloading-the-datasets).
+   */
+  function reload(meta: { by: string; ifVersion?: number | null }) {
+    return serial(async (): Promise<{ ok: true; changes: DatasetDrift[]; warnings: string[] } | { ok: false; status: number; problems: string[] }> => {
+      const current = now();
+      const conflict = o.store.stale(meta.ifVersion);
+      if (conflict) throw conflict;
+      let datasets: SupersetDataset[];
+      try {
+        datasets = await o.fetch();
+      } catch (e) {
+        return { ok: false, status: 502, problems: [`Superset's datasets could not be read to reload the pack: ${e instanceof Error ? e.message : String(e)}`] };
+      }
+      let built: BuiltPack;
+      try {
+        built = buildPack(datasets, current.overlay, opts());
+      } catch (e) {
+        return { ok: false, status: 400, problems: e instanceof PackBuildError ? e.problems : [e instanceof Error ? e.message : String(e)] };
+      }
+      // Problems the pack in force already has on the datasets it was built from don't block; new ones do.
+      let was: string[] = [];
+      try {
+        was = buildPack(current.datasets, current.overlay, opts()).findings;
+      } catch {
+        /* the pack in force no longer builds on its own datasets: every finding is the reload's to answer for */
+      }
+      const added = built.findings.filter((f) => !was.includes(f));
+      if (added.length) return { ok: false, status: 400, problems: added };
+      const shapes = shapesOf(current.datasets);
+      const changes = datasetDrift(shapes, datasets);
+      const l = install(made(built, datasets, shapes, { overlay: current.overlay, version: current.version, layer: current.layer, notApplied: current.notApplied }, await verified(built)));
+      await o.swap(l);
+      o.log(`pack: reloaded from Superset's datasets by ${meta.by} (version ${l.version} kept); ${changes.length ? changes.map((d) => `"${d.table}" (${d.id}): ${driftWords(d)}`).join("; ") : "no dataset changes"}; ${plural(Object.keys(l.pack.entities).length, "dataset")}, ${plural(l.pack.dimensions.length, "dimension")}, ${plural(l.pack.measures.length, "measure")}`);
+      return { ok: true, changes, warnings: [...l.warnings, ...l.scopeWarnings, ...l.newDimensions, ...l.scopeRows] };
     });
   }
 
@@ -358,11 +523,14 @@ export function packRuntime(o: PackRuntimeOptions) {
       const ifVersion = (b: Record<string, unknown>) => header ?? (Number.isInteger(b.version) ? (b.version as number) : null);
 
       // The pack as it runs: its runtime parts as YAML (what the page edits), where each comes from, and what stays in the config.
-      if (path === "/" && req.method === "GET") return send(200, view());
+      // Superset's datasets are looked at again for changes (waited for a few seconds at most; else the last look is shown).
+      if (path === "/" && req.method === "GET") return (await freshDrift()), send(200, view());
       function view() {
         const current = now();
         return {
           version: current.version,
+          builtAt: current.builtAt,
+          drift,
           ...(current.version ? { changedBy: o.store.get(current.version)?.by, changedAt: o.store.get(current.version)?.at } : {}),
           ...(current.notApplied ? { notApplied: current.notApplied } : {}),
           yaml: yamlOf(current.layer),
@@ -373,7 +541,7 @@ export function packRuntime(o: PackRuntimeOptions) {
           configOnly: Object.entries(PACK_CONFIG_FIELDS).map(([field, reason]) => ({ field, reason, value: base[field as keyof Overlay] ?? null })),
           dataBoundary: PACK_DATA_BOUNDARY,
           pack: { name: current.pack.pack, datasets: Object.keys(current.pack.entities).length, dimensions: current.pack.dimensions.length, measures: current.pack.measures.length },
-          warnings: [...current.warnings, ...current.scopeWarnings],
+          warnings: warningsNow(),
           versions: o.store.versions().length,
         };
       }
@@ -458,6 +626,21 @@ export function packRuntime(o: PackRuntimeOptions) {
           return saveError(e);
         }
       }
+      // Superset's datasets read again and the pack built again from them, the layer unchanged: no new version.
+      if (path === "/reload" && req.method === "POST") {
+        const b = await body();
+        if ("error" in b) return send(400, { error: b.error });
+        try {
+          const result = await reload({ by: who.user, ifVersion: ifVersion(b) });
+          if (!result.ok) return refused("reload", result);
+          const said = result.changes.length ? result.changes.map((d) => `"${d.table}" (${d.id}): ${driftWords(d)}`).join("; ") : "no dataset changes";
+          const reason = why(b);
+          audit("pack reload", `version ${now().version} kept: ${said}${reason ? ` (${reason})` : ""}`);
+          return send(200, { ok: true, version: now().version, builtAt: now().builtAt, changes: result.changes, warnings: result.warnings, pack: { dimensions: now().pack.dimensions.length, measures: now().pack.measures.length } });
+        } catch (e) {
+          return saveError(e);
+        }
+      }
       // The whole overlay as YAML, to write back into the deploy config (?version=<n> for an earlier one).
       if (path === "/export" && req.method === "GET") {
         const v = url.searchParams.has("version") ? Number(url.searchParams.get("version")) : undefined;
@@ -503,16 +686,19 @@ export function packRuntime(o: PackRuntimeOptions) {
       }
       const added = built.findings.filter((f) => !was.includes(f));
       if (added.length) return { ok: false, status: 400, problems: added };
-      if (o2.dry) return { ok: true, warnings: [...built.warnings, ...built.scopeWarnings] };
+      const shapes = shapesOf(current.datasets);
+      if (o2.dry) return { ok: true, warnings: [...built.warnings, ...built.scopeWarnings, ...newNumericDimensions(shapes, datasets, built)] };
+      // The scope's rows are checked under the narrowed scope: the candidate's, not the one in force.
+      const scopeRows = await verified(built, candidate.scope);
       commit();
-      live = { ...built, datasets, overlay, version: current.version, layer: current.layer, ...(current.notApplied ? { notApplied: current.notApplied } : {}) };
-      await o.swap(live);
-      o.log(`pack: built again for the narrowed boundary; ${plural(Object.keys(live.pack.entities).length, "dataset")}, ${plural(live.pack.dimensions.length, "dimension")}, ${plural(live.pack.measures.length, "measure")}`);
-      return { ok: true, warnings: [...built.warnings, ...built.scopeWarnings] };
+      const l = install(made(built, datasets, shapes, { overlay, version: current.version, layer: current.layer, notApplied: current.notApplied }, scopeRows));
+      await o.swap(l);
+      o.log(`pack: built again for the narrowed boundary; ${plural(Object.keys(l.pack.entities).length, "dataset")}, ${plural(l.pack.dimensions.length, "dimension")}, ${plural(l.pack.measures.length, "measure")}`);
+      return { ok: true, warnings: [...l.warnings, ...l.scopeWarnings, ...l.newDimensions, ...l.scopeRows] };
     });
   }
 
-  return { start, live: now, check: checkLayer, change, rebuild, routes, exportYaml };
+  return { start, live: now, check: checkLayer, change, rebuild, reload, routes, exportYaml, verifyLive, warnings: warningsNow, checkDrift, drift: () => drift };
 }
 
 export type PackRuntime = ReturnType<typeof packRuntime>;

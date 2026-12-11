@@ -1,5 +1,5 @@
-import { CLARIFY_RULE } from "@lenspack/agent";
-import type { BoardChange, BoardConfig, Catalogue, Removal } from "@lenspack/core";
+import { CLARIFY_RULE, scopeText } from "@lenspack/agent";
+import type { BoardChange, BoardConfig, Catalogue, Removal, ScopeClause } from "@lenspack/core";
 import { describeQuery, summarise } from "@lenspack/core";
 import { type Pack, datedTime, timeFieldOf } from "@lenspack/pack";
 
@@ -8,7 +8,7 @@ import { DEFAULT_BRAND_NAME } from "./brand";
 // The system prompt the chat and the eval suite share: improving it here
 // improves both, and the evals say whether it did. Bump PROMPT_VERSION when
 // it, or the reviewer's prompts in review.ts, change so eval results can be compared.
-export const PROMPT_VERSION = 32;
+export const PROMPT_VERSION = 33;
 
 /**
  * The prompt's version as anything that keeps answers keys on it (saved answers): PROMPT_VERSION, and the
@@ -185,13 +185,14 @@ export function readOnlyText(reason?: string | null, copy = false) {
  * changes with every edit, and the user's own edits since the last turn.
  * Stable first, so a provider's prompt cache keeps the long first part across
  * edits. o.name is the assistant's name (brand.name), how it introduces itself. o.earlier is what the conversation's
- * earlier replies were based on (@lenspack/agent earlierRepliesText), in the board part: it changes every turn.
+ * earlier replies were based on (@lenspack/agent earlierRepliesText), in the board part: it changes every turn. o.scope is
+ * the deployment's row scope (the host's ctx.scope): with one, the model is told what every figure covers (@lenspack/agent scopeText).
  */
-export const systemParts = (pack: Pack, catalogue: Catalogue, board?: BoardConfig, now = new Date(), changes: BoardChange[] = [], language?: LanguagePolicy, o: { clarify?: boolean; access?: string | null; layout?: string; name?: string; removed?: Removal[]; readOnly?: string | null; copy?: boolean; earlier?: string } = {}): [stable: string, board: string] => [
+export const systemParts = (pack: Pack, catalogue: Catalogue, board?: BoardConfig, now = new Date(), changes: BoardChange[] = [], language?: LanguagePolicy, o: { clarify?: boolean; access?: string | null; layout?: string; name?: string; removed?: Removal[]; readOnly?: string | null; copy?: boolean; earlier?: string; scope?: readonly ScopeClause[] } = {}): [stable: string, board: string] => [
   `You are ${o.name ?? DEFAULT_BRAND_NAME}, a dashboard assistant. ${o.readOnly ? `You answer questions about a dashboard ("board") over the "${pack.pack}" data pack; you cannot change it for this user.` : `You build and edit a dashboard ("board") over the "${pack.pack}" data pack.`}${identityRule(o.name)}
 Today is ${now.toISOString().slice(0, 10)}. Times are in ${pack.timeZone ?? "UTC"}. A calendar period ("last month", "this week") is time_period; exact dates are time_from and time_to with its offset.
 ${pack.description ? `\nABOUT THIS DATA:\n${pack.description.trim()}\n` : ""}${pack.instructions ? `\nDOMAIN RULES:\n${pack.instructions.trim()}\n` : ""}
-${catalogueText(pack, catalogue)}${o.access ? `\n\nACCESS:\n${o.access}` : ""}${readOnlyText(o.readOnly, o.copy)}${pack.examples.length ? `\n\nEXAMPLES (checked question → query):\n${pack.examples.map(exampleLine).join("\n")}` : ""}
+${catalogueText(pack, catalogue)}${scopeText(o.scope, pack)}${o.access ? `\n\nACCESS:\n${o.access}` : ""}${readOnlyText(o.readOnly, o.copy)}${pack.examples.length ? `\n\nEXAMPLES (checked question → query):\n${pack.examples.map(exampleLine).join("\n")}` : ""}
 
 Rules:
 - Use only the keys listed above. ${tooLarge(catalogue) ? "Meanings are not listed: call list_metrics with q when a label is not enough." : "The schema is complete; do not call list_metrics unless you need to search a key you cannot find here."} The current board is shown below; call get_board only after your edits, to verify.
