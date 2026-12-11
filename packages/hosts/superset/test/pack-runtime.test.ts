@@ -100,6 +100,7 @@ describe("building and checking a pack as at start-up", () => {
 describe("changing the pack on a running Superset-mode server", () => {
   const dir = mkdtempSync(join(tmpdir(), "lenspack-pack-runtime-"));
   let dataset = orders();
+  const charts: { filters?: unknown[]; metrics?: unknown[] }[] = [];
   const superset = createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0];
     const send = (body: unknown) => {
@@ -115,6 +116,18 @@ describe("changing the pack on a running Superset-mode server", () => {
       return send({ result: { datasets: Object.fromEntries((q.get("datasets") ?? "").split(",").filter(Boolean).map((d) => [d, { access: true, rls: [] }])), dashboards: {} } });
     }
     if (path === "/api/v1/dashboard/") return send({ result: [] });
+    // Counts for the scope check: the made-up orders have 7 rows, none of them in the scope's regions.
+    if (path === "/api/v1/chart/data") {
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        const q = JSON.parse(raw).queries[0];
+        charts.push(q);
+        const n = (q.filters ?? []).some((f: { col: unknown }) => JSON.stringify(f.col).includes("region")) ? 0 : 7;
+        send({ result: [{ data: [Object.fromEntries((q.metrics ?? []).map((m: string | { label: string }) => [typeof m === "string" ? m : m.label, n]))] }] });
+      });
+      return;
+    }
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ message: "not here" }));
   }) as Server;
@@ -388,5 +401,76 @@ describe("changing the pack on a running Superset-mode server", () => {
     expect((await admin("/reset", { method: "POST", body: {} })).body.version).toMatchObject({ version: 8, summary: "everything back to the deploy config" });
     expect((await admin("")).body).toMatchObject({ version: 8, layer: {} });
     expect((await admin("")).body.notApplied).toBeUndefined();
+  });
+
+  const EMPTY_SCOPE = 'the deploy config\'s scope[0] (region in ["North","South"]) keeps 0 of 7 rows of Superset dataset "orders" (11), so every answer on it is 0';
+
+  it("warns at start, and on every check, when the scope keeps none of a dataset's rows: counts only", async () => {
+    let warnings: string[] = [];
+    for (let i = 0; i < 50 && !warnings.some((w) => w.startsWith(EMPTY_SCOPE)); i++) {
+      warnings = (await admin("")).body.warnings;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(warnings).toContainEqual(expect.stringContaining(EMPTY_SCOPE));
+    expect(output).toContain(`warning: ${EMPTY_SCOPE}`);
+    expect((await call("/_superset/settings", { as: ADMIN })).body.warnings).toContainEqual(expect.stringContaining(EMPTY_SCOPE));
+    const v = await admin("/validate", { method: "POST", body: { fields: { description: "Orders for the shop, all of them." } } });
+    expect(v.body).toMatchObject({ ok: true, warnings: expect.arrayContaining([expect.stringContaining(EMPTY_SCOPE)]) });
+    // Each check asks for a count, never for rows.
+    expect(charts.length).toBeGreaterThan(0);
+    for (const q of charts) expect(q).not.toHaveProperty("columns", expect.arrayContaining([expect.anything()]));
+  });
+
+  it("says which columns Superset added after the pack was built, and which numeric ones a reload would make dimensions", async () => {
+    dataset = {
+      ...dataset,
+      changed_on: "2026-12-01T09:30:00",
+      columns: [...dataset.columns, { column_name: "zone", groupby: true, type: "VARCHAR" }, { column_name: "paid_amount", groupby: true, type: "NUMERIC(12,2)" }],
+    };
+    const r = (await admin("")).body;
+    expect(r.drift.datasets).toEqual([expect.objectContaining({ id: 11, table: "orders", changedOn: "2026-12-01T09:30:00", added: ["zone", "paid_amount"], removed: [] })]);
+    expect(r.warnings).toContainEqual(expect.stringMatching(/^Superset dataset "orders" \(11\) changed after the pack was built \(changed 2026-12-01T09:30:00\): new columns "zone", "paid_amount"\. The running pack doesn't use the change until it is reloaded/));
+    expect(r.warnings).toContain('after a reload: Superset dataset "orders" (11): numeric column "paid_amount" became a dimension because Superset marks it groupable; add it to notDimensions if it is an amount');
+    // Not in the running pack yet.
+    expect((await packYaml()).dimensions.map((d: { key: string }) => d.key)).not.toContain("zone");
+  });
+
+  it("reloads the datasets for admins only, with no new version, audited as pack reload", async () => {
+    const versions = (await admin("/versions")).body.total;
+    const denied = await call("/_superset/settings/pack/reload", { method: "POST", as: VIEWER, body: {} });
+    expect([denied.status, denied.body.error]).toEqual([403, "only Superset admins can do this"]);
+    expect((await call("/_superset/settings/pack/reload", { method: "POST", body: {} })).status).toBe(401);
+    expect((await audit()).some((e) => e.user === "bo" && e.action === "POST /_superset/settings/pack/reload" && e.outcome === "denied")).toBe(true);
+    // Made on an old copy: refused like any change.
+    const stale = await admin("/reload", { method: "POST", body: { version: 2 } });
+    expect([stale.status, stale.body.code]).toEqual([409, "changed-elsewhere"]);
+
+    const r = await admin("/reload", { method: "POST", body: { why: "new columns in Superset" } });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("etag")).toBe('"pack-8"');
+    expect(r.body).toMatchObject({ ok: true, version: 8, changes: [expect.objectContaining({ table: "orders", added: ["zone", "paid_amount"] })] });
+    expect(r.body.warnings).toContain('Superset dataset "orders" (11): numeric column "paid_amount" became a dimension because Superset marks it groupable; add it to notDimensions if it is an amount');
+    expect((await packYaml()).dimensions.map((d: { key: string }) => d.key)).toEqual(expect.arrayContaining(["zone", "paid_amount"]));
+    expect((await admin("/versions")).body.total).toBe(versions);
+    const after = (await admin("")).body;
+    expect(after.drift.datasets).toEqual([]);
+    expect(after.warnings).toContain('Superset dataset "orders" (11): numeric column "paid_amount" became a dimension because Superset marks it groupable; add it to notDimensions if it is an amount');
+    expect((await audit()).find((e) => e.action === "pack reload" && e.outcome === "ok")).toMatchObject({ user: "ana", detail: 'version 8 kept: "orders" (11): new columns "zone", "paid_amount" (new columns in Superset)' });
+    expect(output).toMatch(/pack: reloaded from Superset's datasets by ana \(version 8 kept\); "orders" \(11\): new columns "zone", "paid_amount"/);
+
+    // With an admin API key, through the admin passthrough; nothing changed in Superset since.
+    const keyedReload = await keyed("/reload", { method: "POST" });
+    expect(keyedReload.body).toMatchObject({ ok: true, version: 8, changes: [] });
+    expect((await audit()).find((e) => e.action === "pack reload" && e.user === "api:ci")).toMatchObject({ outcome: "ok", detail: "version 8 kept: no dataset changes" });
+  });
+
+  it("says after a restart which numeric columns are new dimensions since the last build", async () => {
+    dataset = { ...dataset, columns: [...dataset.columns, { column_name: "tip_amount", groupby: true, type: "DOUBLE" }] };
+    await stop();
+    await start();
+    expect(output).toContain('warning: Superset dataset "orders" (11): numeric column "tip_amount" became a dimension because Superset marks it groupable; add it to notDimensions if it is an amount');
+    // paid_amount was already a dimension when the pack was last built: not new.
+    expect(output).not.toContain('numeric column "paid_amount"');
+    expect(statSync(join(dir, "state", "pack-datasets.json")).mode & 0o777).toBe(0o600);
   });
 });

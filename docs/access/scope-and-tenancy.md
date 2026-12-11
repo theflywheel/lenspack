@@ -71,6 +71,12 @@ scope:
   answer is empty, not another campaign's.
 - A dataset without the column can't be narrowed, so a question about it is refused (`OUT_OF_SCOPE`). The startup log
   names such datasets. A clause on a dimension the pack doesn't have refuses every question, and the log says so.
+- A clause that keeps no rows (a value the data doesn't have) makes every answer 0. Lenspack counts the rows with and
+  without the scope at start and whenever the pack changes, and warns naming the dataset and the clause ("keeps 0 of
+  N rows"). See [Warnings about the data](../hosts/superset/pack-runtime.md#warnings-about-the-data).
+- The chat is told what every figure covers. When a figure is 0, or someone says the dashboard shows something else,
+  it says the scope the figure covers. It doesn't blame a data refresh, and never says a narrower filter explains a
+  larger figure.
 - It narrows what Lenspack answers. Superset draws its own charts, including any chart the chat adds to a dashboard.
   To pin those too, give the dashboard a filter on the same column, or a row-level security rule.
 - The settings API (`GET /_superset/settings`) shows it as `scope`.

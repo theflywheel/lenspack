@@ -8,7 +8,7 @@
 //
 //   lenspack superset --config superset.yaml
 
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +29,7 @@ import { examplesByLanguage, examplesFor } from "./examples";
 import { type HostPolicy, accessFallbackFrom, supersetPolicy, viewableDashboards } from "./access";
 import { type CallerFacts, DEFAULT_SUPERSET_ADMINS, type Identity, callerOf, canEdit, editPolicyFrom, hostPolicyFrom, identityOf, pathRefusal, roleRulesFrom, rolesOf, signedBoard, signedClient, supersetAuth, supersetRights, userIdOf } from "./identity";
 import { type LivePack, type PackRuntime, buildPack, packRuntime } from "./pack-runtime";
+import { type DatasetShape, clauseText, scopeRowsWarnings } from "./pack-checks";
 import { type PackSpec, listedPacks, packSpecsFrom, packView } from "./packs";
 import { personalDashboards } from "./personal";
 import { supersetQuerySafety } from "./query-safety";
@@ -45,6 +46,35 @@ import { type TabRecord, type TabsConfig, type TabsSaved, reportsOnTab, superset
 import { catalogueFrom } from "@lenspack/pack";
 import { type BoardConfig, guardedStore } from "@lenspack/core";
 import { defaultMapStyle, supersetVersion } from "./version";
+
+/** How often Superset's datasets are looked at for changes since the pack was built (docs/hosts/superset/pack-runtime.md). */
+const DRIFT_EVERY_MS = 10 * 60_000;
+
+/** A dataset as a warning names it: `Superset dataset "orders" (11)`. */
+const datasetName = (binding: Binding, entity: string) => {
+  const d = binding.datasets.get(entity);
+  return d ? `Superset dataset "${d.table}" (${d.id})` : `the dataset "${entity}"`;
+};
+
+/**
+ * The columns a pack was built from, kept in a file for the next start: written whole (a temporary file renamed over
+ * it), readable by the server's own user only. A file that can't be read is as if there were none.
+ */
+const rememberedShapes = (file: string) => ({
+  read: (): DatasetShape[] | null => {
+    try {
+      const v = JSON.parse(readFileSync(file, "utf8")) as { datasets?: DatasetShape[] };
+      return Array.isArray(v.datasets) ? v.datasets : null;
+    } catch {
+      return null;
+    }
+  },
+  write: (datasets: DatasetShape[]) => {
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ savedAt: new Date().toISOString(), datasets }), { mode: 0o600 });
+    renameSync(tmp, file);
+  },
+});
 
 /**
  * superset.yaml. A string "env:NAME" anywhere reads that variable. The plumbing (superset.url, publicPath,
@@ -395,6 +425,10 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
       mapStyle: defaultMapStyle(superset.major),
       swap: (l) => swapPack(slot, l),
       log: say,
+      // The scope's rows in the data, counted through the guarded connector of the pack being checked (pack-checks.ts).
+      verify: (b, scope) => scopeRowsWarnings({ pack: b.pack, scope: packScope(scope, b.pack).clauses, connector: connectorFor(b.binding), nameOf: (e) => datasetName(b.binding, e), scopeWords: scopeWordsOf(spec) }),
+      // The columns the pack was built from, for the next start (pack-datasets.json, the server's own user only).
+      remembered: rememberedShapes(join(stateDir, several ? `pack-datasets.${spec.name}.json` : "pack-datasets.json")),
     });
     const built = slot.runtime.start(initial[i]!);
     slot.name = built.pack.pack;
@@ -416,11 +450,11 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
     return { version: v, ...(v && by ? { by: by.by, at: by.at } : {}) };
   };
   const packRevision = () => ({ pack: versionOf(packList[0]!), ...(several ? { packs: Object.fromEntries(packList.map((s) => [s.name, versionOf(s)])) } : {}) });
-  const scopeLine = (slot: Slot) => slot.scope.clauses.map((c) => `${c.entity ? `${c.entity}.` : ""}${c.dimension} ${c.op} ${JSON.stringify(c.value)}`).join("; ");
+  const scopeLine = (slot: Slot) => slot.scope.clauses.map(clauseText).join("; ");
   for (const slot of packList) {
     const l = slot.live();
     // In a pack outside UTC, a dataset whose series Superset can't draw in that zone is said now, not found one question at a time.
-    for (const w of l.warnings) log(`warning: ${several ? `pack ${slot.name}: ` : ""}${w}`);
+    for (const w of [...l.warnings, ...l.newDimensions]) log(`warning: ${several ? `pack ${slot.name}: ` : ""}${w}`);
     log(`pack ${slot.name}: ${Object.keys(l.pack.entities).length} datasets, ${l.pack.dimensions.length} dimensions, ${l.pack.measures.length} measures${several ? `; dashboards ${slot.spec.dashboards.join(", ")}${slot.spec.access ? `; ${slot.spec.access.length} access rule(s)` : ""}` : ""}`);
     for (const w of slot.scope.warnings) log(`warning: ${several ? `pack ${slot.name}: ` : ""}${w}`);
     if (slot.scope.clauses.length) log(`${several ? `pack ${slot.name} ` : "pack "}scope: ${scopeLine(slot)}`);
@@ -469,6 +503,20 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
     for (const r of slot.exampleRisks) log(`warning: ${r.message}`);
   };
   for (const slot of packList) void checkPack(slot);
+  // Does the scope keep rows of each dataset it narrows? Counted once the connectors are up; said in the log and the settings API.
+  for (const slot of packList) void slot.runtime.verifyLive().then((found) => found.forEach((w) => log(`warning: ${several ? `pack ${slot.name}: ` : ""}${w}`)));
+  // Superset's datasets looked at for changes since each pack was built, every ten minutes; each new finding is logged once.
+  const driftSaid = new Set<string>();
+  setInterval(() => {
+    for (const slot of packList)
+      void slot.runtime.checkDrift().then(() => {
+        for (const w of slot.runtime.warnings().filter((x) => /changed after the pack was built|^after a reload:/.test(x))) {
+          if (driftSaid.has(w)) continue;
+          driftSaid.add(w);
+          log(`warning: ${several ? `pack ${slot.name}: ` : ""}${w}`);
+        }
+      });
+  }, DRIFT_EVERY_MS).unref();
   const dashboards: Record<string, number> = Object.fromEntries(dashboardScope.dashboards.map((d) => [dashboardBoard(d), d]));
   log(`dashboards: ${boardScopeLine(dashboardScope.scope, dashboardLabel)}`);
   // People's own dashboards and saved layouts: kept in files in the state directory, behind RecordStore.
@@ -609,7 +657,7 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
     await setHost?.(slot.name, { pack: l.pack, packYaml: l.packYaml, connector: slot.connector, ctx: slot.ctx });
     // Every bound dashboard of the pack is read again under it, in the background: a chart may now match a measure, or no longer.
     void store.setPack(l.pack, l.binding, several ? async (board) => (await packOf(board)) === slot.name : undefined);
-    for (const w of [...l.warnings, ...l.scopeWarnings]) log(`warning: ${several ? `pack ${slot.name}: ` : ""}${w}`);
+    for (const w of [...l.warnings, ...l.scopeWarnings, ...l.newDimensions, ...l.scopeRows]) log(`warning: ${several ? `pack ${slot.name}: ` : ""}${w}`);
     void checkPack(slot);
   }
 
@@ -777,7 +825,7 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
       measures: l.pack.measures.length,
       scope: slot.scope.clauses,
       access: slot.spec.access ?? null,
-      warnings: [...l.warnings, ...l.scopeWarnings, ...admin.packLanguageWarnings(slot.name).map((w) => `${w}, on this pack's dashboards`)],
+      warnings: [...slot.runtime.warnings(), ...admin.packLanguageWarnings(slot.name).map((w) => `${w}, on this pack's dashboards`)],
       packLayer: { version: l.version, fields: Object.keys(l.layer), ...(l.notApplied ? { notApplied: l.notApplied } : {}) },
       // The pack's own language (null: the deployment's applies), and what applies on its dashboards now.
       language: slot.spec.language ? { own: slot.spec.language, applied: ((x) => ({ default: x.default, board: x.board, titles: x.titles }))(admin.languageFor(slot.name)) } : null,
@@ -1139,7 +1187,7 @@ export async function serveSuperset(path: string, env: NodeJS.ProcessEnv = proce
           dimensions: live().pack.dimensions.length,
           measures: live().pack.measures.map((m) => ({ key: m.key, label: m.label, agg: m.agg })),
           // What the pack left out of Superset's catalogue or renamed, and why.
-          warnings: live().warnings,
+          warnings: packList[0]!.runtime.warnings(),
           // Changes admins made to the pack while the server ran (<prefix>/settings/pack): the version in force, 0 for none.
           packLayer: { version: live().version, fields: Object.keys(live().layer), ...(live().notApplied ? { notApplied: live().notApplied } : {}) },
           // The pack's own row scope, which every answer carries.

@@ -196,6 +196,15 @@ curl -s -X POST -H "$AUTH" -H 'content-type: application/json' -d '{"version": 0
 Each change is checked against Superset's datasets as at start-up, and refused with nothing changed if it adds a
 problem. See [Changing the pack while it runs](../hosts/superset/pack-runtime.md) for every route and what can't change.
 
+**Reload the pack after columns were added in Superset** (no restart, no new version; audited as `pack reload`):
+
+```sh
+curl -s -X POST -H "$AUTH" -H 'content-type: application/json' -d '{"why": "new columns in Superset"}' $LP/settings/pack/reload
+```
+
+The answer's `warnings` name each new numeric column that became a dimension, and say when the pack's scope keeps no
+rows of a dataset. See [Warnings about the data](../hosts/superset/pack-runtime.md#warnings-about-the-data).
+
 **Protect tabs, turn on the playground, and list or delete tabs made through the chat** (see
 [Tabs on dashboards](../features/tabs.md)):
 

@@ -195,7 +195,7 @@ The Superset host's settings, beside the panel:
 | `PUT /_superset/settings/personal`, `…/edit-scope` | personal-dashboard limits and where the chat may edit. See [Personal dashboards](../features/personal-dashboards.md#routes) |
 | `GET`, `PUT /_superset/settings/tabs`; `GET /_superset/tabs`; `DELETE /_superset/tabs/<dashboard>/<tab>` | the tab rules, the tabs made through the chat with their makers, and an admin deleting one. See [Tabs on dashboards](../features/tabs.md#routes) |
 | `GET /_superset/settings/speech/models` | the transcription models on offer |
-| `GET`, `PUT /_superset/settings/pack`; `POST …/pack/validate`, `…/pack/revert`, `…/pack/reset`; `GET …/pack/versions`, `…/pack/versions/<n>`, `…/pack/diff`, `…/pack/export` | the pack's runtime parts (labels, measures, example questions and the rest): read, check, change, go back, reset to the config, compare versions and export as YAML. Admins. See [Changing the pack while it runs](../hosts/superset/pack-runtime.md) |
+| `GET`, `PUT /_superset/settings/pack`; `POST …/pack/validate`, `…/pack/revert`, `…/pack/reset`, `…/pack/reload`; `GET …/pack/versions`, `…/pack/versions/<n>`, `…/pack/diff`, `…/pack/export` | the pack's runtime parts (labels, measures, example questions and the rest): read, check, change, go back, reset to the config, build again from Superset's datasets (reload), compare versions and export as YAML. Admins. See [Changing the pack while it runs](../hosts/superset/pack-runtime.md) |
 | `GET /_superset/turns`, `GET /_superset/audit` | recent turns and the audit log |
 | `GET /_superset/usage` | what chat has cost: today, since the count began, by day and by person, with the caps and question limits; the same as `GET /api/_usage` (see [Usage](#usage)) |
 

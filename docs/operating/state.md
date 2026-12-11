@@ -22,6 +22,7 @@ files in `auth.dir` (default `LENSPACK_STATE_DIR`, else `.lenspack` next to `len
 | `personal-dashboards.json`, `saved-layouts.json` | which dashboards are someone's own, and people's saved layouts (see [Personal dashboards](../features/personal-dashboards.md#where-it-is-kept)) | Superset |
 | `settings.json` | switches, voice, language, saved-answer and queue settings, personal-dashboard limits, the edit scope, the assistant's name, and the review's settings, as set by an admin, with the settings' revision and who made each part's last change (`_revisions`) | both |
 | `pack-layer.json` | changes admins made to the pack while the server ran, every version with who, when and why (mode 600; see [Changing the pack while it runs](../hosts/superset/pack-runtime.md)) | Superset |
+| `pack-datasets.json` | the columns and saved metrics of each dataset the pack was last built from, so the next start can say which numeric columns are new dimensions (mode 600; one per pack with several packs; see [Warnings about the data](../hosts/superset/pack-runtime.md#warnings-about-the-data)). Deleting it only skips that check once | Superset |
 | `definitions-<pack>.json` | the admins' definitions and their history | both |
 | `open-questions-<pack>.json` | the open-questions log | both |
 | `review-proposals.json` | the daily review's proposals and what became of them | both |

@@ -1038,7 +1038,9 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
     // The earlier replies the model reads, often words only: what each was based on, from this user's own turn records
     // on this board (@lenspack/agent earlier.ts), and that the calls behind them are not shown.
     const earlier = earlierRepliesText(recent, (key) => turnLog.get({ user, board: boardId, key }));
-    let system = systemParts(pack, turnCatalogue, config, h.ctx.now, changes, language, { clarify: clarifying, access, layout: tabsText(tabs, turnView) + tabRules + unconnectedText(unconnected, !!readOnly), name, removed, readOnly, copy: !!personal?.offersCopy, earlier });
+    // The deployment's row scope (the host's, not this caller's own): what every figure covers, said when a figure is 0.
+    const rowScope = h.ctx.scope;
+    let system = systemParts(pack, turnCatalogue, config, h.ctx.now, changes, language, { clarify: clarifying, access, layout: tabsText(tabs, turnView) + tabRules + unconnectedText(unconnected, !!readOnly), name, removed, readOnly, copy: !!personal?.offersCopy, earlier, scope: rowScope });
     // No reply line in a script this user neither wrote in nor picked (Latin always passes): reply-script.ts.
     const replyGuard = keepReplyScripts(replyScripts(userTexts(body.messages), picked));
     let before = summarise(config);
@@ -1122,7 +1124,7 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
         startVersion = now.version;
         tabs = (await h.store.tabs?.(boardId).catch(() => [])) ?? [];
         unconnected = (await h.store.unconnected?.(boardId).catch(() => false)) ?? false;
-        system = systemParts(pack, turnCatalogue, config, h.ctx.now, changes, language, { clarify: clarifying, access, layout: tabsText(tabs, turnView) + tabRules + unconnectedText(unconnected, !!readOnly), name, removed, readOnly, copy: !!personal?.offersCopy, earlier });
+        system = systemParts(pack, turnCatalogue, config, h.ctx.now, changes, language, { clarify: clarifying, access, layout: tabsText(tabs, turnView) + tabRules + unconnectedText(unconnected, !!readOnly), name, removed, readOnly, copy: !!personal?.offersCopy, earlier, scope: rowScope });
         before = summarise(config);
         reuseTurn.config = config;
       }

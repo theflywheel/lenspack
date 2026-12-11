@@ -72,7 +72,7 @@ describe("the system prompt's parts", () => {
   it("keeps replies after edits to plain sentences, and allows short lists and bold for an informational answer", async () => {
     const pack = await loadPack(tickets);
     const [stable] = systemParts(pack, catalogueFrom(pack));
-    expect(PROMPT_VERSION).toBe(32);
+    expect(PROMPT_VERSION).toBe(33);
     expect(stable).toContain("no links, HTML or images (a board holds no URLs");
     expect(stable).toContain("After edits, reply in one or two plain sentences with the outcome only.");
     expect(stable).toContain("may use a short bullet list and **bold**");
@@ -87,6 +87,28 @@ describe("the system prompt's parts", () => {
     expect(stable).toContain('never say one is not in the data before trying compute. "Burn rate per ward" is breakdown by ward');
     expect(stable).toContain('"average day-on-day % change per ward" is breakdown by ward, grain day, compute "pct_change, mean"');
     expect(stable).toContain("records counts only the records behind the groups shown");
+  });
+});
+
+describe("the system prompt with a deployment scope", () => {
+  const pack = parsePack({
+    pack: "visits",
+    version: 1,
+    entities: { visits: { source: "visits" } },
+    dimensions: [
+      { key: "season", entity: "visits", field: "season", type: "string", label: "Season" },
+      { key: "area", entity: "visits", field: "area", type: "string" },
+    ],
+    measures: [{ key: "visits_count", entity: "visits", agg: "count", label: "Visits" }],
+  });
+
+  it("says what every figure covers, and how to explain a 0 or a different figure, only when there is a scope", () => {
+    const [scoped] = systemParts(pack, catalogueFrom(pack), undefined, undefined, [], undefined, { scope: [{ dimension: "season", op: "eq", value: "2026-spring" }, { entity: "visits", dimension: "area", op: "in", value: ["North", "South"] }] });
+    expect(scoped).toContain('SCOPE OF EVERY ANSWER:\nEvery figure you give covers only the rows where Season (season) is "2026-spring"; only on visits: area is one of "North", "South".');
+    expect(scoped).toContain("When a figure is 0, or the person says the dashboard shows something else, say which scope the figure covers");
+    expect(scoped).toContain("Do not blame a data refresh or delay");
+    expect(scoped).toContain("a part cannot be larger than the whole");
+    for (const scope of [undefined, []]) expect(systemParts(pack, catalogueFrom(pack), undefined, undefined, [], undefined, { scope })[0]).not.toContain("SCOPE OF EVERY ANSWER");
   });
 });
 

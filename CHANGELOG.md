@@ -9,6 +9,18 @@ brought it.
 
 ## Not yet released
 
+### 11 December 2026
+
+- **Superset: warnings when the scope keeps no rows, or the datasets changed.** At start and on every pack check,
+  Lenspack counts the rows each scope clause keeps, and warns when a dataset has rows but the scope keeps none ("keeps
+  0 of N rows"), so every answer being 0 no longer goes unnoticed. It also warns when a dataset changed in Superset
+  after the pack was built (new or removed columns), and when a new numeric column became a dimension because Superset
+  marks it groupable. `POST …/settings/pack/reload` (and **Reload from Superset** on the Pack tab) builds the pack
+  again from Superset's datasets with no restart and no new version, audited as `pack reload`. With a deployment
+  scope, the chat says which scope a figure covers when it is 0 or differs from the dashboard. See
+  [Warnings about the data](docs/hosts/superset/pack-runtime.md#warnings-about-the-data). To upgrade: nothing to
+  change. The prompt version goes to 33, so saved answers are made again.
+
 ### 10 December 2026
 
 - **Docs: the model's tools.** [The model's tools](docs/reference/tools.md) lists every tool the chat model can call,
