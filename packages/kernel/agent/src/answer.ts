@@ -131,7 +131,8 @@ export function fullTable(query: Query, data: WidgetData, pack: Pack, label: (ke
     return { columns: keys.map((k) => ({ key: k, label: named[k] ?? label(k) })), rows: records.map((r) => keys.map((k) => r[k])) };
   }
   const rows = data.rows;
-  const extra = query.measures ?? [];
+  // A computed answer may carry the plain figure of its own measure beside the computed one (a ratio's numerator).
+  const extra = [...(rows.some((r) => r.values && query.measure in r.values) ? [query.measure] : []), ...(query.measures ?? []).filter((k) => k !== query.measure)];
   const has = (f: (r: WidgetData["rows"][number]) => unknown) => rows.some((r) => f(r) !== undefined);
   const columns: (AnswerColumn & { get: (r: WidgetData["rows"][number]) => unknown })[] = [];
   if (query.kind === "breakdown") columns.push({ key: "group", label: label(query.dimension), get: (r) => r.group });

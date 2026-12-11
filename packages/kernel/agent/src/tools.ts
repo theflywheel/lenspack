@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { type BoardConfig, type BoardOp, type BoardStore, CHART_KINDS, applyOps, type PersonalPort, type Filter, type Query, type Widget, describeChanges, layoutChanges, nearest, summarise, verifiedOnly, widgetTab } from "@lenspack/core";
-import { type Connector, type Ctx, type DataRow, type SourceCall, type WidgetData, checkOps, explain, nowOf, run, tracedConnector, valuesQuery } from "@lenspack/engine";
+import { type BoardConfig, type BoardOp, type BoardStore, CHART_KINDS, applyOps, type PersonalPort, type Filter, type Query, type Widget, describeChanges, layoutChanges, measured, nearest, summarise, verifiedOnly, widgetTab } from "@lenspack/core";
+import { type Connector, type Ctx, type DataRow, type FailureKind, type SourceCall, type WidgetData, checkOps, computeRefusal, explain, failureKind, nowOf, run, tracedConnector, valuesQuery } from "@lenspack/engine";
 import { shownConfig, showsStatement, visibleCatalogue } from "@lenspack/policy";
 import { AGGS, FORMATS, type Pack, catalogueFrom } from "@lenspack/pack";
 
@@ -23,7 +23,8 @@ export type Tool<A extends z.ZodRawShape = z.ZodRawShape> = {
 /**
  * Keeps each tool's argument type inferred from its own schema while the collection stays a plain
  * Tool[]. A thrown error is returned, not raised: a raised one would end the turn, a returned one
- * lets the model retry.
+ * lets the model retry. `error` is the full message, for the model; `errorKind` names the kind of
+ * failure, so a chat panel can show the person a short line in their own language instead.
  */
 export function defineTool<A extends z.ZodRawShape>(t: Tool<A>): Tool {
   const execute = async (args: z.infer<z.ZodObject<A>>) => {
@@ -31,7 +32,7 @@ export function defineTool<A extends z.ZodRawShape>(t: Tool<A>): Tool {
       return await t.execute(args);
     } catch (e) {
       const err = (e && typeof e === "object" ? e : {}) as { message?: string; code?: unknown; nearest?: string };
-      return { ok: false, applied: false, error: err.message ?? String(e), ...(err.code && err.nearest ? { didYouMean: err.nearest } : {}) };
+      return { ok: false, applied: false, error: err.message ?? String(e), errorKind: failureKind(e), ...(err.code && err.nearest ? { didYouMean: err.nearest } : {}) };
     }
   };
   return { ...t, execute } as unknown as Tool;
@@ -135,10 +136,13 @@ export function queryResult(query: Query, data: Awaited<ReturnType<typeof run>>)
   };
 }
 
+/** A refused query's kind of failure: one of the compute rules, or a refusal of the question as asked. */
+export const refusalKind = (query: Query, pack: Pack): FailureKind => (measured(query) && query.compute && computeRefusal(query, pack) ? "compute" : "refused");
+
 /** A query already checked (a suggested question's), run under a caller's context: the query tool's result, or its error. */
 export async function checkedQuery(query: Query, o: { pack: Pack; connector: Connector; ctx?: Ctx; timeoutMs?: number }) {
   const data = await run(query, { pack: o.pack, connector: o.connector, ctx: o.ctx ?? {}, timeoutMs: o.timeoutMs });
-  return data.error ? { ok: false as const, error: data.error } : queryResult(query, data);
+  return data.error ? { ok: false as const, error: data.error, errorKind: refusalKind(query, o.pack) } : queryResult(query, data);
 }
 
 function countsNote(query: Extract<Query, { kind: "breakdown" }>, shown: number, records: number) {
@@ -429,7 +433,7 @@ export function boardTools(opts: BoardToolsOptions): Tool[] {
         // One clock for the run and its description, so "the last 30 days" is named as the dates it read.
         const now = nowOf(ctx);
         const data = await run(query, { pack, connector: opts.onData ? tracedConnector(connector, sources) : connector, ctx: { ...ctx, now }, timeoutMs: opts.timeoutMs });
-        if (data.error) return { ok: false, error: data.error, ...(data.hint ? { didYouMean: data.hint } : {}) };
+        if (data.error) return { ok: false, error: data.error, errorKind: refusalKind(query, pack), ...(data.hint ? { didYouMean: data.hint } : {}) };
         observed({ tool: "query", query, data, sources, now });
         const { text } = await explain(query, { pack, connector, ctx });
         const closest = data.total === 0 ? await closestValues(query) : { fixed: "", close: [] };

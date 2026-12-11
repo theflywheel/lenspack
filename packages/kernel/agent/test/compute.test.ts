@@ -133,6 +133,62 @@ describe("rates and changes the pack does not define, asked of the tools", () =>
   });
 });
 
+describe("several measures in one computed question", () => {
+  type Figures = Omit<Answer, "rows"> & { errorKind?: string; rows: { group: string; value: number | null; count: number; values?: Record<string, number | null> }[] };
+  const ask = (args: Record<string, unknown>) => call("query", args) as Promise<Figures>;
+
+  it("a ratio whose divisor is also listed in measures is just the ratio, with both figures it divides", async () => {
+    // The shape a model sent: measure, the divisor again in measures, and "ratio <divisor>".
+    const r = await ask({ query_kind: "value", measure: "dispatched", measures: "received", compute: "ratio received", ...week });
+    expect(r.ok, r.error).toBe(true);
+    // 115 units dispatched over 150 received, in the week.
+    expect(r.rows).toHaveLength(1);
+    expect(round(r.rows[0]!.value)).toBe(0.7667);
+    expect(r.rows[0]!.values).toEqual({ dispatched: 115, received: 150 });
+    expect(r.computed).toMatch(/^units dispatched per units received/);
+    expect(r.notes).toContain("values: dispatched and received are the two figures the ratio divides");
+  });
+
+  it("a ratio per group, with another measure beside it as a plain figure", async () => {
+    const r = await ask({ query_kind: "breakdown", measure: "dispatched", dimension: "ward", measures: "received, movements", compute: "ratio received", ...week });
+    expect(r.ok, r.error).toBe(true);
+    // south 30 / 50, north 55 / 100; east received nothing, so its ratio has no value and sorts last.
+    expect(r.rows.map((x) => [x.group, x.value, x.values])).toEqual([
+      ["south", 0.6, { dispatched: 30, received: 50, movements: 5 }],
+      ["north", 0.55, { dispatched: 55, received: 100, movements: 5 }],
+      ["east", null, { dispatched: 30, received: 0, movements: 1 }],
+    ]);
+  });
+
+  it("a further measure takes the steps over time on its own days, not the first measure's", async () => {
+    const r = await ask({ query_kind: "breakdown", measure: "dispatched", dimension: "ward", measures: "received", grain: "day", compute: "mean", ...week });
+    expect(r.ok, r.error).toBe(true);
+    // Dispatched per ward and day over its own 5 days, as asked alone: north 11, east 6, south 6.
+    expect(r.rows.map((x) => [x.group, x.value])).toEqual([["north", 11], ["east", 6], ["south", 6]]);
+    // Received is averaged over its own days, the 1st to the 3rd (not the 5 days of dispatches): north 100 / 3,
+    // south 50 / 3, and east, which received nothing on those days, 0, as "average daily received" asked alone says.
+    expect(r.rows.map((x) => [x.group, round(x.values!.received ?? null)])).toEqual([["north", 33.3333], ["east", 0], ["south", 16.6667]]);
+    const alone = await ask({ query_kind: "breakdown", measure: "received", dimension: "ward", grain: "day", compute: "mean", ...week });
+    expect(Object.fromEntries(alone.rows.map((x) => [x.group, x.value]))).toEqual(Object.fromEntries(r.rows.map((x) => [x.group, x.values!.received])));
+    expect(r.notes?.find((n) => n.startsWith("values: received"))).toMatch(/average daily units received.*averaged over 3 days, 2026-03-01 to 2026-03-03/);
+    // How it was worked out names every part.
+    expect(r.sql).toMatch(/^-- computed after the source answers: average daily units dispatched/);
+    expect(r.sql).toMatch(/-- received, with the same steps over time/);
+  });
+
+  it("a further measure the steps cannot take is refused, saying exactly what to ask instead", async () => {
+    const r = await ask({ query_kind: "breakdown", measure: "dispatched", dimension: "ward", measures: "avg_out", grain: "day", compute: "sum", ...week });
+    expect(r).toMatchObject({ ok: false, errorKind: "compute" });
+    expect(r.error).toMatch(/^"avg_out", a further measure here, cannot be answered with these steps: .*does not add up over time.*Ask "avg_out" in a query of its own, or drop it from measures$/);
+  });
+
+  it("a widget still draws one computed measure, and the refusal says how to split it", async () => {
+    const added = await call("add_widget", { id: "rate", kind: "table", title: "Rate", query_kind: "breakdown", measure: "dispatched", dimension: "ward", measures: "received, movements", compute: "ratio received", ...week });
+    expect(added.applied).toBe(false);
+    expect(added.error).toMatch(/"received" is already the ratio's divisor, so drop it from measures\. A widget with compute steps draws one measure: keep "dispatched" with its steps in this widget, and add "movements" as a widget of its own/);
+  });
+});
+
 describe("the compute string", () => {
   it("reads the ways a model writes a step, and writes it back the one way", () => {
     expect(parseCompute("pct change then avg", "breakdown", "day")).toEqual({ grain: "day", steps: [{ op: "change", percent: true }, { op: "over_time", fn: "mean" }] });

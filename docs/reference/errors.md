@@ -55,6 +55,47 @@ value the data has is suggested by spelling and by sound, from the values the pe
 `GET /api/<pack>/explain?q=…` also answers `{ ok: false, code: "INVALID" }` for a query that is not well formed (a
 missing field, a wrong type), before any of the checks above.
 
+## When the data source fails
+
+A refusal comes before the database. A source can also fail while it answers. The message never names the
+deployment's hosts, ports or addresses:
+
+- **Unreachable:** "The data source is unreachable (connection refused). The data could not be read; try again
+  shortly." The reason is one of: connection refused, host not found, no connection, connection dropped, sign-in
+  refused, or Superset is unavailable.
+- **Too slow:** "The data source did not answer in time (timed out)."
+- **Anything else:** the source's own words, with addresses taken out.
+
+The raw error goes to the server log.
+
+On Superset, a read that could not reach Superset for a moment (no connection, or a 502, 503 or 504) is sent once
+more after half a second, before anyone is told. A timeout, a refused sign-in and Superset's own errors are not sent
+again: asking again would not help. This is the only automatic retry for a query, so a query is never sent more than
+twice.
+
+## What the model reads and what the person reads
+
+The model reads the full message, in English, because it needs the details to try again. The message is kept word
+for word in the turn's audit line (`refusals`). The person sees a short line in their own language instead.
+
+Each failed tool result carries `errorKind`, so a chat panel can pick that line:
+
+| `errorKind` | means | the panel shows (English) |
+|---|---|---|
+| `refused` | the question can't be answered as asked (any code above) | This can't be done as asked; trying another way. |
+| `compute` | one of the [compute rules](../features/compute.md) refused it | This calculation can't be done in one query; doing it in several. |
+| `unreachable` | the source could not be reached | The data source didn't answer; trying again… |
+| `timeout` | the source took too long | The data source took too long to answer. |
+| `failed` | the source answered with an error | The data source returned an error. |
+
+The Superset chat panel has these lines in English, French, Hindi and Portuguese, and uses the panel's language (see
+[Languages](../features/languages.md)). A failed step with no `errorKind` (an edit the board refused) shows the
+`refused` line.
+
+When every try in a turn failed and the model wrote nothing, the server ends the reply with one short line in the
+person's language. It says to ask another way, or, when the source failed, to try again in a moment. The language is
+the one the person picked, else the language of their question, else the panel's, else the board's.
+
 ---
 
 **Next:** [Packages](packages.md).
