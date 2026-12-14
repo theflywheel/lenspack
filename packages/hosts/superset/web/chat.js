@@ -1509,9 +1509,10 @@
           buf += dec.decode(value, { stream: true });
           let i;
           while ((i = buf.indexOf("\n\n")) >= 0) {
-            const frame = buf.slice(0, i);
+            // Not "frame": that name is the pending paint, which text-delta below schedules.
+            const event = buf.slice(0, i);
             buf = buf.slice(i + 2);
-            for (const line of frame.split("\n")) {
+            for (const line of event.split("\n")) {
               if (!line.startsWith("data:")) continue;
               const data = line.slice(5).trim();
               if (data === "[DONE]") finished = true;
@@ -1689,6 +1690,8 @@
         }
       } catch (e) {
         status.textContent = "";
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
         // Lost: the request never reached Lenspack, or its answer was cut off (a restart, a proxy's 502–504).
         const lost = e.lost || e.name === "TypeError" || [502, 503, 504].includes(e.status);
         if (lost) {
@@ -1697,6 +1700,8 @@
           if (opts.onUnreachable) opts.onUnreachable();
           const outcome = await recover(turnKey, before);
           status.textContent = "";
+          // The whole reply, from the turn's record, takes the place of the words that arrived before the cut.
+          if (outcome.reply && bot) bot.remove();
           if (showRecovered(outcome)) {
             scroll();
             return;
@@ -1736,6 +1741,7 @@
             retries.delete(again);
             n.remove();
             history.push({ id: `u${Date.now()}`, role: "user", parts: [{ type: "text", text }] });
+            if (outcome.reply && bot) bot.remove();
             showRecovered(outcome);
             scroll();
             return;

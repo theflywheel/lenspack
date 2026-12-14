@@ -302,6 +302,71 @@ describe("chat while Lenspack restarts", () => {
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
+  // A reply the browser's network layer cuts mid-stream (Chrome fails requests in flight with ERR_NETWORK_CHANGED when
+  // the machine's network changes): read() rejects with a TypeError while the server finishes the turn.
+  function streamThenFail(frames: string[], fail: Promise<void>) {
+    const enc = new TextEncoder();
+    let i = 0;
+    return { getReader: () => ({ read: async () => {
+      if (i < frames.length) return { value: enc.encode(frames[i++]), done: false };
+      await fail;
+      throw new TypeError("network error");
+    } }) };
+  }
+
+  it("draws the reply while it streams, before the stream ends", async () => {
+    vi.useRealTimers();
+    let end!: () => void;
+    const ended = new Promise<void>((r) => (end = r));
+    const enc = new TextEncoder();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+      if (init?.method !== "POST") return { ok: true, status: 200, json: async () => ({ board: { version: 1 } }) };
+      let i = 0;
+      const frames = ['data: {"type":"text-delta","id":"t","delta":"Irepo is behind"}\n\n'];
+      return { ok: true, status: 200, body: { getReader: () => ({ read: async () => {
+        if (i < frames.length) return { value: enc.encode(frames[i++]), done: false };
+        if (i++ === frames.length) {
+          await ended;
+          return { value: enc.encode('data: {"type":"finish"}\n\ndata: [DONE]\n\n'), done: false };
+        }
+        return { value: undefined, done: true };
+      } }) } };
+    }));
+    const { root, chat } = mountChat();
+    const sent = chat.send("Where are we falling behind?");
+    await vi.waitFor(() => expect(root.querySelector(".lpc-bot")?.textContent).toContain("Irepo is behind"));
+    end();
+    await sent;
+    expect(root.querySelectorAll(".lpc-bot")).toHaveLength(1);
+  });
+
+  it("when the network drops mid-reply and the turn finished, shows its whole reply once, in place of the partial one", async () => {
+    vi.useRealTimers();
+    let cut!: () => void;
+    const failed = new Promise<void>((r) => (cut = r));
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === "POST") {
+        posts.push(JSON.parse(init.body ?? "{}"));
+        return { ok: true, status: 200, body: streamThenFail(['data: {"type":"text-delta","id":"t","delta":"Irepo is beh"}\n\n'], failed) };
+      }
+      if (url.includes("/turn?key=")) return { ok: true, status: 200, json: async () => ({ version: 2, turn: { state: "done", from: 2, to: 2, reply: "Irepo is behind the rest of the state." } }) };
+      return { ok: true, status: 200, json: async () => ({ board: { version: 2 } }) };
+    }));
+    const lost = vi.fn();
+    const { root, chat } = mountChat(lost);
+    const sent = chat.send("How does Irepo compare with the rest of the state?");
+    await vi.waitFor(() => expect(root.querySelector(".lpc-bot")?.textContent).toContain("Irepo is beh"));
+    cut();
+    await sent;
+    expect(lost).toHaveBeenCalled();
+    const bots = Array.from(root.querySelectorAll(".lpc-bot")).map((b) => b.textContent);
+    expect(bots).toEqual(["Irepo is behind the rest of the state."]);
+    expect(root.querySelector(".lpc-note.sync")?.textContent).toContain("this is the answer it was sending");
+    expect(root.querySelector(".lpc-note.bad")).toBeNull();
+    expect(posts).toHaveLength(1);
+  });
+
   it("treats a 502 from Superset's proxy as lost, not as an error to read", async () => {
     vi.useRealTimers();
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) =>
