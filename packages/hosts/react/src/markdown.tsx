@@ -5,8 +5,10 @@ import * as React from "react";
 // blocks; a heading becomes a bold line. It builds React elements from text
 // and never parses HTML, so a reply cannot put markup in the page. In a chat
 // reply, links open in a new tab, and only http(s) and mailto links are links
-// at all. With links off (text widgets: a board holds no URLs), a link shows
-// its text only. Bare addresses are never turned into links.
+// at all. With links "same-origin" (text widgets), only a link to this site is a
+// link (a path like /?example=x&board=y, or an https address on this origin),
+// opened in the same tab: a board can point to another board, never off-site.
+// With links off, a link shows its text only. Bare addresses are never turned into links.
 
 type Block =
   | { kind: "p"; lines: string[] }
@@ -91,6 +93,23 @@ export function parseBlocks(source: string): Block[] {
 
 const SAFE_URL = /^(https?:\/\/|mailto:)/i;
 
+/** Which links a text draws: any http(s)/mailto (chat replies), only this site's ("same-origin", text widgets), or none. */
+export type MarkdownLinks = boolean | "same-origin";
+
+/**
+ * A link to this site: a path from its root ("/…", not "//…" or "/\\…", which leave it), or an
+ * https address whose origin is the page's. Without a page (server render) only the path counts.
+ */
+export function sameOriginHref(href: string, origin = typeof location === "undefined" ? undefined : location.origin): boolean {
+  if (/^\/(?![\/\\])/.test(href)) return !/[\s\x00-\x1f]/.test(href);
+  if (!origin || !/^https:\/\//i.test(href)) return false;
+  try {
+    return new URL(href).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
 /** Class names per element, so each host styles it its own way (Tailwind, plain CSS). */
 export type MarkdownClasses = { root?: string; code?: string; link?: string; strong?: string; list?: (ordered: boolean, nested: boolean) => string; li?: string; heading?: string; pre?: string; quote?: string };
 
@@ -100,7 +119,7 @@ const cx = (c: string | undefined) => (c === undefined ? {} : { className: c });
 // verbatim; everything else may hold further marks.
 const INLINE = /(`+)([^`]+?)\1|\[([^\]]+)\]\(([^)\s]+)\)|\*\*(.+?)\*\*|__(.+?)__|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?!\w)|(?<![\w_])_(?!\s)(.+?)(?<!\s)_(?![\w])/;
 
-export function renderInline(text: string, key = "i", c: MarkdownClasses = {}, links = true): React.ReactNode[] {
+export function renderInline(text: string, key = "i", c: MarkdownClasses = {}, links: MarkdownLinks = true): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   let rest = text;
   let n = 0;
@@ -116,7 +135,11 @@ export function renderInline(text: string, key = "i", c: MarkdownClasses = {}, l
     else if (m[3] !== undefined) {
       const href = m[4]!;
       out.push(
-        links && SAFE_URL.test(href) ? (
+        links === "same-origin" && sameOriginHref(href) ? (
+          <a key={k} href={href} {...cx(c.link)}>
+            {renderInline(m[3], k, c, links)}
+          </a>
+        ) : links === true && SAFE_URL.test(href) ? (
           <a key={k} href={href} target="_blank" rel="noopener noreferrer" {...cx(c.link)}>
             {renderInline(m[3], k, c, links)}
           </a>
@@ -137,8 +160,8 @@ function List({ ordered, start = 1, items, nested, c }: { ordered: boolean; star
   return ordered ? <ol {...cls} start={start === 1 ? undefined : start}>{children}</ol> : <ul {...cls}>{children}</ul>;
 }
 
-/** Text as markdown: React elements only, never HTML from the text. links: false shows a link's text without the link. */
-export function Markdown({ text, classes: c = {}, links = true }: { text: string; classes?: MarkdownClasses; links?: boolean }) {
+/** Text as markdown: React elements only, never HTML from the text. links: false shows a link's text without the link; "same-origin" links only this site. */
+export function Markdown({ text, classes: c = {}, links = true }: { text: string; classes?: MarkdownClasses; links?: MarkdownLinks }) {
   const blocks = React.useMemo(() => parseBlocks(text), [text]);
   const inline = (t: string, key: string) => renderInline(t, key, c, links);
   return (

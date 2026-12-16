@@ -2,7 +2,7 @@ export { BoardProvider, useBoard, useBoardOps } from "./provider";
 export { Board, ExportButton, WidgetFrame, type RemovedWidget } from "./grid";
 export { DateRangeInputs, DrillPath, FilterBar, rangeEnds, useFilters } from "./filter-bar";
 export { VersionHistory, useVersions, versionByline } from "./versions";
-export { Markdown, type MarkdownClasses, parseBlocks, renderInline } from "./markdown";
+export { Markdown, type MarkdownClasses, type MarkdownLinks, parseBlocks, renderInline, sameOriginHref } from "./markdown";
 export { ChartWidget, KpiWidget, TableWidget, TextWidget, defaultWidgets, type WidgetProps, type WidgetRegistry } from "./widgets";
 export { formatValue, formatDelta } from "./format";
 export { buildChartSpec, lazyAdapter, pivot, widen, resolveCssVar, SERIES_VARS, SEQUENTIAL_VARS, type ChartAdapter, type ChartSpec, type ChartKind } from "./charts";
