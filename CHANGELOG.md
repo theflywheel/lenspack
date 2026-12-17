@@ -9,6 +9,15 @@ brought it.
 
 ## Not yet released
 
+### 17 December 2026
+
+- **One board menu.** The demo app's header had a Pack menu and a Board menu beside it, so a viewer had to know which
+  pack held the board they wanted. One Board menu now lists every board the viewer can see, each pack's own boards
+  under the pack's title, then yours and those shared with you, each naming its pack. Picking a board picks its pack;
+  the Metrics view and new boards follow it. With one pack the menu looks as before. Links keep their
+  `?example=&board=` form, and a link naming only a board opens it in the pack that has it. A pack may give a
+  `title` (up to 80 characters) for the menu; its name stands in when absent. Nothing to change to upgrade.
+
 ### 11 December 2026
 
 - **A rate and the numbers behind it, in one query.** A computed question may now list further `measures`. A ratio

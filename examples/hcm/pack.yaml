@@ -1,5 +1,6 @@
 pack: hcm
 version: 1
+title: Health campaign registry
 description: A health-campaign registry (DIGIT HCM shape) — epoch-millisecond timestamps, soft deletes, dual keys, JSON in text columns, dotted project hierarchies, and fan-out on every side.
 
 # Conventions this schema imposes, and how the pack absorbs them:

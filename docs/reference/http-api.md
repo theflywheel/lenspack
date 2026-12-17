@@ -22,8 +22,8 @@ Under `/api`, on the standalone server (`lenspack serve`, the demo) and, below i
 
 | route | what it does |
 |---|---|
-| `GET /api` | the packs the caller may open, each with its boards, whether chat is on, the models, speech settings, `export` (the download formats and row limit, or `null` when the caller may not download) and, when signed in, `me` (`user`, `edit`, `maintain`, `usage`) |
-| `GET /api/<pack>` | the pack's description, instructions, boards and catalogue as the caller may see it |
+| `GET /api` | the packs the caller may open, each with its `title` (when the pack file gives one) and boards, whether chat is on, the models, speech settings, `export` (the download formats and row limit, or `null` when the caller may not download) and, when signed in, `me` (`user`, `edit`, `maintain`, `usage`) |
+| `GET /api/<pack>` | the pack's title, description, instructions, boards and catalogue as the caller may see it |
 | `GET /api/_people` | names an editor may share a board with: `{ "people": ["…"] }`. `403` for anyone without the editor right |
 | `GET /api/<pack>/pack` | the pack file (`{ yaml }`); `403` for a caller some keys are hidden from |
 | `GET /api/<pack>/explain?q=<query JSON>` | compiles one query without running it: the native query it would send, or the refusal |

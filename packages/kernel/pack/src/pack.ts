@@ -215,6 +215,8 @@ function knownZone(timeZone: string) {
 export const packSchema = z.object({
   pack: slug,
   version: z.number().int().min(1),
+  // What people call it in the board menu ("Online shop"); the pack's name when absent.
+  title: z.string().max(80).optional(),
   description: z.string().max(500).optional(),
   // Where a day starts: calendar windows (a board's date range, "a month
   // ago → today", "last month") and series buckets are local dates in this

@@ -15,6 +15,7 @@ keys the model sees.
 ```yaml
 pack: <slug>                # lowercase: a letter, then letters, digits or _
 version: <int>              # 1 or more; bump it when keys change. Boards record the version they were built against
+title: <text>               # optional, up to 80 characters: the pack's name in the board menu. Its slug when absent
 description: <text>         # optional, up to 500 characters
 timeZone: <IANA zone>       # optional, such as Europe/Lisbon: where days start for calendar ranges and series
                             # buckets. UTC when absent. A name, never an offset like +03:00
@@ -201,6 +202,7 @@ Generated from the schema by `pnpm docs:keys`; the text above is written by hand
 |---|---|---|---|
 | `pack` | string | yes |  |
 | `version` | number | yes |  |
+| `title` | string |  |  |
 | `description` | string |  |  |
 | `timeZone` | string |  |  |
 | `entities` | map of object | yes |  |

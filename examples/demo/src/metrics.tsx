@@ -15,7 +15,7 @@ const titleCase = (key: string) => key.replace(/_/g, " ").replace(/^./, (c) => c
 
 // The pack's vocabulary in plain words, for people: the same keys, labels and
 // meanings the chat assistant is given, so what you read here is what it knows.
-export function MetricsReference({ example, load, onClose }: { example: string; load: (path: string) => Promise<any>; onClose: () => void }) {
+export function MetricsReference({ example, title, load, onClose }: { example: string; title?: string; load: (path: string) => Promise<any>; onClose: () => void }) {
   const [pack, setPack] = React.useState<Pack | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
   const [q, setQ] = React.useState("");
@@ -46,7 +46,9 @@ export function MetricsReference({ example, load, onClose }: { example: string; 
         <Button variant="ghost" size="sm" className="-ml-2" onClick={onClose}>
           <ArrowLeft /> Back to the board
         </Button>
-        <h1 className="font-mono text-lg font-semibold tracking-[-0.02em] text-foreground">Metrics and dimensions</h1>
+        <h1 className="font-mono text-lg font-semibold tracking-[-0.02em] text-foreground" data-testid="metrics-heading">
+          Metrics and dimensions{title && <span className="text-muted-foreground"> in {title}</span>}
+        </h1>
         <p className="max-w-[70ch] text-sm text-muted-foreground">
           Everything a board can show. Numbers (measures) are what gets counted; dimensions are the ways to split, filter or order them. The chat assistant reads this
           same list, so asking in these words gets you these numbers.

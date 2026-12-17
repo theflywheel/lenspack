@@ -540,7 +540,7 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
       };
       if (!packName) {
         const list = await Promise.all(
-          [...byName.values()].filter((h) => decisionFor(h)).map(async (h) => ({ example: h.name, source: h.connector.kind, description: h.pack.description, boards: await boardsOf(h) })),
+          [...byName.values()].filter((h) => decisionFor(h)).map(async (h) => ({ example: h.name, title: h.pack.title, source: h.connector.kind, description: h.pack.description, boards: await boardsOf(h) })),
         );
         // Absent on an open server: there is no one to name.
         const me = access ? { user: who.user, edit: who.edit, maintain: !!who.maintain, usage: who.usage, ...(signOutUrl ? { signOut: signOutUrl } : {}) } : undefined;
@@ -695,7 +695,7 @@ export function createApp(hosts: Host[], opts: AppOptions = {}) {
         audit({ user: who.user, pack: packName, board: boardId, action: `${req.method} ${action ?? boardId ?? ""}`.trim(), outcome: "denied" });
         return json(res, 403, { error: who.readOnly ?? "you may view these boards but not change them" });
       }
-      if (!boardId) return json(res, 200, { example: h.name, pack: h.pack.pack, source: h.connector.kind, description: h.pack.description, instructions: h.pack.instructions, boards: await boardsOf(h), catalogue, ...notice });
+      if (!boardId) return json(res, 200, { example: h.name, pack: h.pack.pack, title: h.pack.title, source: h.connector.kind, description: h.pack.description, instructions: h.pack.instructions, boards: await boardsOf(h), catalogue, ...notice });
       // The pack file defines every key: not for a caller some are hidden from.
       if (boardId === "pack") return d.hidden.size ? json(res, 403, { error: "the pack file is not shown to you" }) : json(res, 200, { yaml: h.packYaml });
       // Compile one query without running it: the real native query, or the

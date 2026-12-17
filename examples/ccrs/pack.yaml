@@ -1,5 +1,6 @@
 pack: ccrs
 version: 1
+title: Complaints
 timeZone: Africa/Nairobi
 description: "Complaint analytics compiled from a CCRS KPI catalog (dss.KpiDefinition): complaint facts, workflow events and daily open-state snapshots."
 entities:

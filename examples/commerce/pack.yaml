@@ -1,5 +1,6 @@
 pack: commerce
 version: 1
+title: Online shop
 description: A small online shop — a classic star schema with money, ratios and a fan-out trap.
 
 entities:
