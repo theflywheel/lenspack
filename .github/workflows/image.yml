@@ -1,8 +1,9 @@
 name: image
 # Builds the lenspack server image (Dockerfile at the root) and publishes it to
 # ghcr.io/theflywheel/lenspack, from main only: features are merged into main and
-# deployments run what main built. Tags: the short commit SHA and `latest`. Config, packs and
-# boards are mounted at run time, so one image serves every deployment.
+# deployments run what main built. Tags: the short commit SHA (also the version label) and
+# `latest`. Config, packs and boards are mounted at run time, so one image serves every
+# deployment.
 # Auth is the workflow's own GITHUB_TOKEN.
 on:
   push:
@@ -27,13 +28,27 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Labels and annotations: the package page on GitHub reads the annotations on the image
+      # index, not the labels inside the image, so both are written.
       - id: meta
         uses: docker/metadata-action@v5
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=sha,prefix=,format=short
+            type=sha,prefix=,format=short,priority=300
             type=raw,value=latest
+          labels: |
+            org.opencontainers.image.title=Lenspack
+            org.opencontainers.image.description=A chat assistant that adds onto the BI tool you already run through connectors (Apache Superset today). The model picks names from a pack of declared measures and never writes SQL. Free and open source.
+            org.opencontainers.image.documentation=https://github.com/theflywheel/lenspack/tree/main/docs
+            org.opencontainers.image.vendor=theflywheel
+          annotations: |
+            org.opencontainers.image.title=Lenspack
+            org.opencontainers.image.description=A chat assistant that adds onto the BI tool you already run through connectors (Apache Superset today). The model picks names from a pack of declared measures and never writes SQL. Free and open source.
+            org.opencontainers.image.documentation=https://github.com/theflywheel/lenspack/tree/main/docs
+            org.opencontainers.image.vendor=theflywheel
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -41,5 +56,6 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
