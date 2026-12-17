@@ -2,7 +2,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { SharePanel, boardGroups, reachedBy, sharedWith } from "../src/sharing";
+import { SharePanel, boardGroups, boardMenu, fromMenuValue, menuValue, reachedBy, sharedWith } from "../src/sharing";
 
 // The board menu's groups and the share dialog, as the app draws them.
 
@@ -25,6 +25,32 @@ describe("the board menu", () => {
 
   it("calls every board someone made yours on an open server, where there is no one to tell apart", () => {
     expect(boardGroups(boards, null).map((g) => g.boards.length)).toEqual([1, 2, 0]);
+  });
+
+  it("lists every pack's boards in one menu, under each pack's title, with yours and shared ones naming their pack", () => {
+    const packs = [
+      { example: "commerce", title: "Online shop", boards },
+      { example: "tickets", boards: [{ id: "overview", title: "Desk" }, { id: "b_3", title: "Queue", owner: "alice" }] },
+    ];
+    const menu = boardMenu(packs, { user: "alice" });
+    expect(menu.map((g) => [g.key, g.label, g.items.map((i) => `${i.pack}: ${i.board.title}`)])).toEqual([
+      ["pack-commerce", "Online shop", ["Online shop: Overview"]],
+      // No title: the pack's name stands in.
+      ["pack-tickets", "tickets", ["tickets: Desk"]],
+      ["yours", "Yours", ["Online shop: Mine", "tickets: Queue"]],
+      ["shared", "Shared with you", ["Online shop: Bob's"]],
+    ]);
+  });
+
+  it("draws one pack's menu as before", () => {
+    expect(boardMenu([{ example: "commerce", boards }], { user: "alice" }).map((g) => [g.label, g.items.map((i) => i.board.id)])).toEqual(
+      boardGroups(boards, { user: "alice" }).map((g) => [g.label, g.boards.map((b) => b.id)]),
+    );
+  });
+
+  it("tells boards with the same id in two packs apart", () => {
+    expect(menuValue("commerce", "overview")).not.toBe(menuValue("tickets", "overview"));
+    expect(fromMenuValue(menuValue("tickets", "a/b"))).toEqual({ example: "tickets", board: "a/b" });
   });
 
   it("tells a viewer how someone else's board reached them", () => {

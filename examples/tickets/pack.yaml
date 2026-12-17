@@ -1,5 +1,6 @@
 pack: tickets
 version: 1
+title: Support desk
 description: A support desk — tickets with a status history, SLA targets, durations, percentiles and a funnel.
 
 entities:

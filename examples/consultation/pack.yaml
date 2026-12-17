@@ -1,5 +1,6 @@
 pack: consultation
 version: 1
+title: Public consultation
 description: A public consultation — multi-channel, multilingual submissions with JSON metadata, moderation, and LLM-derived themes and signals. Synthetic data only.
 
 entities:

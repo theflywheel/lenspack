@@ -1,5 +1,6 @@
 pack: events
 version: 1
+title: Web analytics
 description: Web analytics — one wide event table, high cardinality, distinct counts and every time grain.
 
 entities:

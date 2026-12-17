@@ -26,6 +26,32 @@ export function boardGroups(boards: Entry[], me: { user: string } | null): Group
   ];
 }
 
+/** A pack as the index lists it. */
+export type PackEntry = { example: string; title?: string; boards: Entry[] };
+/** What people call a pack: its title, else its name. */
+export const packTitle = (p: { example: string; title?: string } | undefined) => p?.title || p?.example || "";
+type MenuItem = { example: string; pack: string; board: Entry };
+type MenuGroup = { key: string; label: string; icon: typeof Package; items: MenuItem[] };
+
+// One menu for every board the viewer can see. Each pack's own boards sit under
+// the pack's title; yours and those shared with you, from every pack, follow,
+// each saying its pack. With one pack it is that pack's groups, as before.
+// Picking a board picks its pack.
+export function boardMenu(packs: PackEntry[], me: { user: string } | null): MenuGroup[] {
+  const groups = packs.map((p) => ({ p, g: boardGroups(p.boards, me) }));
+  const items = (key: Group["key"]) =>
+    groups.flatMap(({ p, g }) => g.find((x) => x.key === key)!.boards.map((board) => ({ example: p.example, pack: packTitle(p), board })));
+  const own: MenuGroup[] =
+    packs.length > 1
+      ? groups.map(({ p, g }) => ({ key: `pack-${p.example}`, label: packTitle(p), icon: Package, items: g[0]!.boards.map((board) => ({ example: p.example, pack: packTitle(p), board })) }))
+      : [{ key: "pack", label: "The pack's boards", icon: Package, items: items("pack") }];
+  return [...own, { key: "yours", label: "Yours", icon: User, items: items("yours") }, { key: "shared", label: "Shared with you", icon: Users, items: items("shared") }];
+}
+
+/** A board's value in the menu: its pack and its id, as board ids repeat across packs. */
+export const menuValue = (example: string, board: string) => `${example}/${board}`;
+export const fromMenuValue = (v: string) => ({ example: v.slice(0, v.indexOf("/")), board: v.slice(v.indexOf("/") + 1) });
+
 /** How someone else's board reached the viewer: with everyone, or with them by name. Who else it names is its owner's to know. */
 export function reachedBy(b: { everyone?: boolean }): string {
   return b.everyone ? "Shared with everyone" : "Shared with you";

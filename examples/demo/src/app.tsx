@@ -15,7 +15,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./comp
 import type { ModelInfo } from "./chat";
 import { assistantName, page } from "./page";
 import { ProfileMenu } from "./profile";
-import { type Entry, ShareButton, boardGroups, reachedBy } from "./sharing";
+import { type PackEntry, ShareButton, boardGroups, boardMenu, fromMenuValue, menuValue, packTitle, reachedBy } from "./sharing";
 import { SplitView } from "./split";
 
 // The board app, built from shadcn components. The board itself is rendered
@@ -213,7 +213,7 @@ const VIEWS = ["board", "metrics", "usage"] as const;
 type View = (typeof VIEWS)[number];
 const isView = (v: string | null): v is View => (VIEWS as readonly string[]).includes(v ?? "");
 
-type Catalog = { example: string; description?: string; boards: Entry[] }[];
+type Catalog = (PackEntry & { description?: string })[];
 /** Who the server says is signed in; absent on an open server. */
 type Me = { user: string; edit: boolean; maintain: boolean; usage?: boolean; signOut?: string };
 /** Downloads, when the server lets this caller export: the formats and where a file stops. */
@@ -293,14 +293,14 @@ export function App() {
       setModels(ms);
       // First available provider is the default; a URL choice wins if it exists.
       if (!ms.some((m) => m.name === model)) setModel(ms.find((m) => m.available !== false)?.name ?? ms[0]?.name ?? "");
-      // A URL naming an example this server has not seeded falls back to the
-      // first one it has, rather than loading forever.
-      const known = r.examples.find((e: { example: string }) => e.example === example) ?? r.examples[0];
+      // A URL naming only a board opens it in the pack that has it. One naming
+      // an example this server has not seeded falls back to the first one it
+      // has, rather than loading forever.
+      const examples: Catalog = r.examples;
+      const known = examples.find((e) => e.example === example) ?? examples.find((e) => !example && e.boards.some((b) => b.id === boardId)) ?? examples[0];
       if (!known) return setProblem("No examples are seeded on this server. Run: pnpm seed commerce ./commerce.duckdb");
-      if (known.example !== example || !known.boards.some((b: { id: string }) => b.id === boardId)) {
-        setExample(known.example);
-        setBoardId(boardGroups(known.boards, r.me ?? null).flatMap((g) => g.boards)[0]?.id ?? "");
-      }
+      if (known.example !== example) setExample(known.example);
+      if (!known.boards.some((b) => b.id === boardId)) setBoardId(boardGroups(known.boards, r.me ?? null).flatMap((g) => g.boards)[0]?.id ?? "");
     });
   }, []);
 
@@ -468,43 +468,42 @@ export function App() {
               {page.title ?? assistantName()}
             </a>
           </div>
-          {/* Each control says what it picks. One pack needs no pack menu. */}
+          {/* One menu for every board; the board's pack comes with it. */}
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            {catalog.length > 1 && (
-              <Select
-                value={example}
-                onValueChange={(v) => {
-                  const next = catalog.find((c) => c.example === v);
-                  setExample(v);
-                  setBoardId(boardGroups(next?.boards ?? [], me).flatMap((g) => g.boards)[0]?.id ?? "");
-                }}
-              >
-                <SelectTrigger size="sm" className="max-w-56 text-xs" aria-label="Pack" data-testid="pack-select">
-                  <span className="shrink-0 text-muted-foreground">Pack</span>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>{catalog.map((c) => <SelectItem key={c.example} value={c.example}>{c.example}</SelectItem>)}</SelectContent>
-              </Select>
-            )}
-            <Select value={boardId} onValueChange={(v) => { setBoardId(v); setView("board"); }}>
-              <SelectTrigger size="sm" className="max-w-80 min-w-0 text-xs" aria-label="Board" data-testid="board-select">
-                <span className="shrink-0 text-muted-foreground">Board</span>
-                <SelectValue />
+            <Select
+              value={menuValue(example, boardId)}
+              onValueChange={(v) => {
+                const next = fromMenuValue(v);
+                setExample(next.example);
+                setBoardId(next.board);
+                setView("board");
+              }}
+            >
+              <SelectTrigger size="sm" className="max-w-full min-w-0 text-xs sm:max-w-96" aria-label="Board" data-testid="board-select">
+                {/* Which pack, only when there is more than one to tell apart; on a phone the board title needs the room. */}
+                {catalog.length > 1 ? (
+                  <span className="hidden max-w-32 shrink-0 truncate text-muted-foreground sm:inline" data-testid="board-select-pack">
+                    {packTitle(current)}
+                  </span>
+                ) : (
+                  <span className="shrink-0 text-muted-foreground">Board</span>
+                )}
+                <SelectValue>{entry?.title ?? state.board.config.title}</SelectValue>
               </SelectTrigger>
-              <SelectContent position="popper" align="start" className="min-w-64">
+              <SelectContent position="popper" align="start" className="max-w-[calc(100vw-2rem)] min-w-64">
                 {/* Each group under its own heading, apart from the next; empty ones are left out. */}
-                {boardGroups(current?.boards ?? [], me)
-                  .filter((g) => g.boards.length > 0)
+                {boardMenu(catalog, me)
+                  .filter((g) => g.items.length > 0)
                   .map((g, i) => (
                     <React.Fragment key={g.key}>
                       {i > 0 && <SelectSeparator className="my-1.5" />}
                       <SelectGroup data-testid={`board-group-${g.key}`}>
                         <SelectLabel className="flex items-center gap-1.5 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                          <g.icon className="size-3.5" /> {g.label}
-                          <span className="ml-auto pl-3 font-mono font-normal tabular-nums">{g.boards.length}</span>
+                          <g.icon className="size-3.5 shrink-0" /> <span className="truncate">{g.label}</span>
+                          <span className="ml-auto pl-3 font-mono font-normal tabular-nums">{g.items.length}</span>
                         </SelectLabel>
-                        {g.boards.map((b) => (
-                          <SelectItem key={b.id} value={b.id}>
+                        {g.items.map(({ example: ex, pack, board: b }) => (
+                          <SelectItem key={menuValue(ex, b.id)} value={menuValue(ex, b.id)} textValue={b.title}>
                             {b.title}
                             {g.key === "shared" && (
                               <span className="text-muted-foreground" title={reachedBy(b)}>
@@ -513,6 +512,7 @@ export function App() {
                               </span>
                             )}
                             {g.key === "yours" && b.shared && <Users className="size-3.5" aria-label="shared" />}
+                            {!g.key.startsWith("pack") && catalog.length > 1 && <span className="text-muted-foreground"> · {pack}</span>}
                           </SelectItem>
                         ))}
                       </SelectGroup>
@@ -545,7 +545,7 @@ export function App() {
       <main className="mx-auto max-w-[2400px] px-4 py-6 lg:px-5">
         {view !== "board" ? (
           <React.Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
-            {view === "metrics" ? <MetricsReference example={example} load={api} onClose={() => setView("board")} /> : <UsagePage load={api} onClose={() => setView("board")} />}
+            {view === "metrics" ? <MetricsReference example={example} title={catalog.length > 1 ? packTitle(current) : undefined} load={api} onClose={() => setView("board")} /> : <UsagePage load={api} onClose={() => setView("board")} />}
           </React.Suspense>
         ) : (
         <SplitView

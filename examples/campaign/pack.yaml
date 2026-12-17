@@ -1,5 +1,6 @@
 pack: campaign
 version: 1
+title: Distribution campaign
 description: >
   A distribution campaign in DIGIT DSS's index shapes: one document per delivery
   (project-task-index-v1) and one per project with its household target
